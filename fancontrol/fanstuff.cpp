@@ -417,7 +417,6 @@ bool FANCONTROL::HandleData(bool joined) {
 	}
 
 	if (joined) this->LogJointPoll(true, jointNow, jointMode, jointLevel, jointAck, jointMax, ok != 0);
-	if (joined && ok) this->ObserveR17Floor();
 	this->PreviousMode = this->CurrentMode;
 
 	if (this->CurrentMode == 3) {
@@ -430,6 +429,8 @@ bool FANCONTROL::HandleData(bool joined) {
         }
         if(exitManual || exitTemp>this->ManModeExitInternal) this->CurrentMode=2;
     }
+	// Observation runs after the existing thermal and mode decisions.
+	if (joined && ok) this->ObserveR17Floor();
 
 	return ok;
 }

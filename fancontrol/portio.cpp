@@ -487,6 +487,11 @@ struct R17Transport {
     }
     void restore_budget(){deadline=GetTickCount64()+600;}
 };
+unsigned long long R17UtcNs(){
+    FILETIME t; GetSystemTimeAsFileTime(&t);
+    ULARGE_INTEGER u;u.LowPart=t.dwLowDateTime;u.HighPart=t.dwHighDateTime;
+    return (u.QuadPart-116444736000000000ULL)*100ULL;
+}
 bool R17Platform(){
     HKEY key=nullptr;
     if(RegOpenKeyExA(HKEY_LOCAL_MACHINE,"HARDWARE\\DESCRIPTION\\System\\BIOS",0,KEY_QUERY_VALUE,&key)!=ERROR_SUCCESS)return false;
@@ -512,7 +517,7 @@ void FANCONTROL::ObserveR17Floor(){
     if(LastR17Floor && now-LastR17Floor<60000)return;
     const auto level=static_cast<unsigned char>(State.FanCtrl);
     if(level!=1 && level!=128)return;
-    if(!CpuMsrFrame.valid || now<CpuMsrFrame.time_ms || now-CpuMsrFrame.time_ms>500 ||
+    if(CpuPollEpoch!=CpuEpoch || !CpuMsrFrame.valid || now<CpuMsrFrame.time_ms || now-CpuMsrFrame.time_ms>500 ||
        CpuMsrFrame.package<=0 || CpuMsrFrame.hottest<=0 ||
        CpuMsrFrame.package>=78 || CpuMsrFrame.hottest>=78)return;
     LastR17Floor=now;
@@ -527,16 +532,18 @@ void FANCONTROL::ObserveR17Floor(){
     if(h==INVALID_HANDLE_VALUE){EcAccess.Unlock();R17FloorInhibited=true;Trace("EcPair r17 inhibited marker");return;}
     CloseHandle(h);
     const auto begin=GetTickCount64();
+    const auto begin_ns=R17UtcNs();
     R17Transport transport;
     const auto r=r17_floor::sample(transport);
     const auto end=GetTickCount64();
+    const auto end_ns=R17UtcNs();
     EcAccess.Unlock();
     if(r.inhibit || !DeleteFileW(marker))R17FloorInhibited=true;
     char a[21],b[21],before[9],after[9],line[256];
     R17Hex(r.a,r.a_valid,a);R17Hex(r.b,r.b_valid,b);
     R17Hex(r.before,r.before_valid,before);R17Hex(r.after,r.after_valid,after);
-    sprintf_s(line,sizeof(line),"EcPair r17 v1 %llu,%llu,%d,%s,%s,%s,%s,%d",
-        static_cast<unsigned long long>(begin),static_cast<unsigned long long>(end),
+    sprintf_s(line,sizeof(line),"EcPair r17 v1 %llu,%llu,%llu,%llu,%d,%s,%s,%s,%s,%d",
+        static_cast<unsigned long long>(begin),static_cast<unsigned long long>(end),begin_ns,end_ns,
         static_cast<int>(r.status),before,after,a,b,R17FloorInhibited?1:0);
     Trace(line);
 }
