@@ -33,3 +33,19 @@ dialog thread. Run python tests/check_trace_thread.py for seven offline
 checks (fake UI ownership, bounded queue, delivery, no duplicate drain).
 File and IPC diagnostics are retained. Windows wait-chain and hardware
 shutdown verification are separate from these tests.
+
+Qualified single-fan RPM display (non-TWR, EC telemetry enabled): the engine
+publishes a versioned, aligned 64-bit RPM/quality/acquisition-time snapshot in
+an optional IPC suffix. Legacy offsets, raw diagnostic words, CSV, pipes and
+control inputs are unchanged. The client never reads EC hardware for this UI.
+D = dual confirmed, S = single confirmed, ~Ns = last qualified value aged N
+whole seconds (not current), -- RPM = unavailable. Failed acquisition marks
+the previous value stale immediately; 2 seconds from oldest acquisition is
+the freshness limit and 5 seconds the display expiry, independent of Cycle.
+A new poll in flight does not refresh the previous timestamp. Existing 500ms
+UI timer reevaluates age even without another successful poll. Suspend/resume
+and Modern S0 exit invalidate the snapshot; old engine mappings without the
+new suffix show unavailable in a new single-fan non-TWR client. Other modes
+retain their legacy display. No extra EC I/O or polling timer changes.
+Offline: pytest tests/test_tach_display.py; tests model the dialog and IPC
+publisher, not a real Windows UI or cross-process scheduling.
