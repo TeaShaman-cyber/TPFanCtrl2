@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+import sys,os,subprocess,pathlib,shlex
+args=sys.argv[1:]
+if '-o' not in args: sys.exit(subprocess.call(['/usr/bin/g++',*args]))
+out=pathlib.Path(args[args.index('-o')+1]).resolve()
+subprocess.run(['/usr/bin/g++','--coverage','-fprofile-abs-path',*args],check=True)
+real=out.with_name(out.name+'.real')
+out.rename(real)
+dest=pathlib.Path(os.environ['COVDEST'])/str(os.getpid())
+dest.mkdir()
+import shutil
+for arg in args:
+    if arg.endswith(('.cpp','.cc','.cxx')) and pathlib.Path(arg).is_file():
+        src=pathlib.Path(arg).resolve()
+        if not src.is_relative_to(pathlib.Path(os.environ['COVROOT'])):
+            shutil.copyfile(src, dest/(src.name+'.source'))
+
+script='#!/bin/bash\n'+shlex.quote(str(real))+' "$@"\nrc=$?\n'
+script+='found=0\nfor f in '+shlex.quote(str(out.parent))+'/*.gcno; do [ -f "$f" ] || continue; found=1; [ -f "${f%.gcno}.gcda" ] || exit 98; (cd '+shlex.quote(str(dest))+' && gcov -j -b -c "$f" >>gcov.log 2>&1) || exit 99; done\n[ "$found" = 1 ] || exit 97\nexit "$rc"\n'
+out.write_text(script);out.chmod(0o755)
