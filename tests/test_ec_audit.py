@@ -8,6 +8,7 @@ def test_ec_pair_audit(tmp_path):
     src = (root / "fancontrol/fanstuff.cpp").read_text(encoding="utf-8-sig")
     start = src.index("bool FANCONTROL::ReadEcStatus(")
     end = src.index("bool FANCONTROL::ReadEcRaw(", start)
+    match = src[src.index("bool FANCONTROL::SampleMatch("):src.index("bool FANCONTROL::LockECAccess(")]
     code = r"""
 #include "ec_temp_quality.h"
 #include "ec_tach_quality.h"
@@ -40,11 +41,14 @@ struct FANCONTROL {
     bool LockECAccess(){++lockAttempts;if(!lockAllowed)return false;locked=true;tick+=17;return true;}
     void FreeECAccess(){assert(locked);locked=false;}
     void Trace(const char* p){assert(!locked);assert(strlen(p)<160);trace+=p;}
-    bool SampleMatch(FCSTATE* a,FCSTATE* b){return a->FanCtrl==b->FanCtrl;}
+    bool SampleMatch(FCSTATE*,FCSTATE*);
     bool ReadEcRaw(FCSTATE* p) {
         assert(locked); ++reads; tick+=100; budgets.push_back(EcAuditWaitMs);
         *p=FCSTATE{}; p->FanCtrl=(scenario==1 && reads==1)?2:1;
-        p->Fan2Ctrl=p->FanCtrl;
+        p->Fan2Ctrl=(scenario==12 && reads%2)?2:p->FanCtrl;
+        if(scenario==13 && reads<19)p->FanCtrl=reads%2?2:1;
+        p->Sensors[5]=char(40+reads);
+        EcExtraReady[5]=reads%2?1:0;
         p->Fan1SpeedLo=char(0xd4);p->Fan1SpeedHi=char(reads%2?0xd4:9);
         p->Sensors[0]=char(reads%2?9:48);
         if(EcAuditWaitMs>=0){EcReadReady[0]=1;EcReadReady[1]=reads%2?0:1;EcReadReady[2]=reads%2?0:1;}
@@ -63,8 +67,9 @@ struct FANCONTROL {
         return scenario!=2 && reads!=failAt;
     }
     bool ReadEcStatus(FCSTATE*);
+    void PublishEcPairAudit(const FCSTATE&, const FCSTATE&, const int*, const int*, const int*, int, unsigned long long, unsigned long long);
 };
-""" + src[start:end] + r"""
+""" + match + src[start:end] + r"""
 int main(){
     FANCONTROL::FCSTATE s{};
     FANCONTROL f;
@@ -144,6 +149,20 @@ int main(){
     FANCONTROL expired;expired.scenario=11;expired.LastEcAuditLog=GetTickCount64()-10000;
     assert(expired.ReadEcStatus(&s)&&expired.EcTachReport&&expired.EcTempReport);
     assert(expired.trace.find("EcTempShadow")!=std::string::npos);
+
+    // Both fan control bytes must agree, and the tenth pair is still eligible.
+    FANCONTROL secondFan;secondFan.scenario=12;s.FanCtrl=77;
+    auto before=GetTickCount64();
+    assert(!secondFan.ReadEcStatus(&s)&&secondFan.reads==20&&!secondFan.locked&&s.FanCtrl==77);
+    assert(GetTickCount64()-before==17+2000+1800);
+    FANCONTROL last;last.scenario=13;
+    before=GetTickCount64();
+    assert(last.ReadEcStatus(&s)&&last.reads==20&&!last.locked&&s.FanCtrl==1);
+    assert(GetTickCount64()-before==17+2000+1800);
+    assert(last.trace.find("tries=10")!=std::string::npos);
+    assert(last.EcSlots.slots[5].a==59&&last.EcSlots.slots[5].b==60);
+    assert(last.EcSlots.slots[5].ready_a==1&&last.EcSlots.slots[5].ready_b==0);
+    assert(s.Sensors[5]==60);
     FANCONTROL noPublish;noPublish.scenario=2;s.FanCtrl=77;
     assert(!noPublish.ReadEcStatus(&s)&&s.FanCtrl==77&&!noPublish.locked);
 
