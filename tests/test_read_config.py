@@ -7,7 +7,7 @@ def test_read_config(tmp_path):
     root = Path(__file__).resolve().parents[1]
     src = (root / "fancontrol/misc.cpp").read_text(encoding="utf-8-sig")
     start = src.index("int\nFANCONTROL::ReadConfig(")
-    end = src.index("\n}", start) + 2
+    end = src.index("\n}", src.index("bool FANCONTROL::ParseIndexedSensorConfig(")) + 2
     defaults = (root / "fancontrol/fancontrol.cpp").read_text(encoding="utf-8-sig")
     a = defaults.index("void FANCONTROL::InitSmartLevels(")
     b = defaults.index("\n}", a) + 2
@@ -77,6 +77,8 @@ struct FANCONTROL {
  void ShowAllToDialog(int){}
  void InitSmartLevels();
  int ReadConfig(const char*);
+ bool ParseLegacyHotkey(const char (&buf)[1024]);
+ bool ParseIndexedSensorConfig(const char*);
  FANCONTROL(){InitSmartLevels();}
 };
 ''' + defaults[a:b] + "\n" + src[start:end] + r'''
@@ -123,6 +125,32 @@ int main(int argc,char** argv){
  }else if(scenario=="passive"){
   load(f,"Active=0\nIgnoreSensors="+std::string(256,'a')+"\n",false);
   assert(f.ActiveMode==0&&strlen(f.IgnoreSensors)==0);
+ }else if(scenario=="indexed"){
+  std::string data="Active=2\n";
+  for(int i=1;i<=16;++i){
+   data+="sEnSoRnAmE"+std::to_string(i)+"=s"+std::to_string(10+i)+"long\n";
+   data+="sEnSoRoFfSeT"+std::to_string(i)+"="+std::to_string(i)+" 20 70\n";
+  }
+  data+="SensorName0=bad\nSensorName17=bad\nSensorName01=bad\nSensorOffset17=999\nSensorOffset01=999\n";
+  data+="SensorOffset16=9\n";
+  load(f,data);
+  for(int i=0;i<16;++i){
+   assert(std::string(f.gSensorNames[i])=="s"+std::to_string(11+i));
+   assert(f.SensorOffset[i].offs==(i==15?9:i+1));
+   assert(f.SensorOffset[i].hystMin==20&&f.SensorOffset[i].hystMax==70);
+  }
+  assert(f.gSensorNames[16][0]==0);
+ }else if(scenario=="hotkeys"){
+  load(f,"HK_BIOS=1 F1\nHK_Manual=2 X\nHK_Smart=3 F12\nHK_SM1=4 F2\nHK_SM2=5 Y\nHK_TG_BS=1 Z\nHK_TG_BM=2 F3\nHK_TG_MS=3 A\nHK_TG_12=4 F4\n");
+  assert(f.HK_BIOS_Method==1&&f.HK_BIOS==0x70);
+  assert(f.HK_Manual_Method==2&&f.HK_Manual=='X');
+  assert(f.HK_Smart_Method==3&&f.HK_Smart==0x7b);
+  assert(f.HK_SM1_Method==4&&f.HK_SM1==0x71);
+  assert(f.HK_SM2_Method==5&&f.HK_SM2=='Y');
+  assert(f.HK_TG_BS_Method==1&&f.HK_TG_BS=='Z');
+  assert(f.HK_TG_BM_Method==2&&f.HK_TG_BM==0x72);
+  assert(f.HK_TG_MS_Method==3&&f.HK_TG_MS=='A');
+  assert(f.HK_TG_12_Method==4&&f.HK_TG_12==0x73);
  }else if(scenario=="boundary"){
   std::string data="Active=2\n";
   for(int i=0;i<31;++i){data+="Level="+std::to_string(40+i)+" 1\n";data+="Level2="+std::to_string(45+i)+" 2\n";}
@@ -136,5 +164,5 @@ int main(int argc,char** argv){
     cpp.write_text(code)
     subprocess.run(["g++", "-std=c++17", "-I", str(root / "fancontrol"),
                     str(cpp), "-o", str(exe)], check=True)
-    for scenario in ("normal", "boundary", "labels", "ignore", "levels", "levels2", "long_line", "nul_line", "disabled_after_error", "exact_ignore", "passive"):
+    for scenario in ("normal", "boundary", "labels", "ignore", "levels", "levels2", "long_line", "nul_line", "disabled_after_error", "exact_ignore", "passive", "indexed", "hotkeys"):
         subprocess.run([str(exe), scenario], cwd=tmp_path, check=True)

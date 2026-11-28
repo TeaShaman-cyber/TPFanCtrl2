@@ -260,77 +260,8 @@ FANCONTROL::ReadConfig(const char* configfile)
 				continue;
 			}
 
-			if (_strnicmp(buf, "HK_BIOS=", 8) == 0) {
-				this->HK_BIOS_Method = buf[8] - 0x30;
-				this->HK_BIOS = buf[10];
-				if ((this->HK_BIOS == 0x46) && (buf[11] > 0x30) && (buf[11] < 0x40))
-					this->HK_BIOS = 0x70 + atoi(buf + 11) - 1;
+			if (ParseLegacyHotkey(buf))
 				continue;
-			}
-
-			if (_strnicmp(buf, "HK_Manual=", 10) == 0) {
-				this->HK_Manual_Method = buf[10] - 0x30;
-				this->HK_Manual = buf[12];
-				if ((this->HK_Manual == 0x46) && (buf[13] > 0x30) && (buf[13] < 0x40))
-					this->HK_Manual = 0x70 + atoi(buf + 13) - 1;
-				continue;
-			}
-
-			if (_strnicmp(buf, "HK_Smart=", 9) == 0) {
-				this->HK_Smart_Method = buf[9] - 0x30;
-				this->HK_Smart = buf[11];
-				if ((this->HK_Smart == 0x46) && (buf[12] > 0x30) && (buf[12] < 0x40))
-					this->HK_Smart = 0x70 + atoi(buf + 12) - 1;
-				continue;
-			}
-
-			if (_strnicmp(buf, "HK_SM1=", 7) == 0) {
-				this->HK_SM1_Method = buf[7] - 0x30;
-				this->HK_SM1 = buf[9];
-				if ((this->HK_SM1 == 0x46) && (buf[10] > 0x30) && (buf[10] < 0x40))
-					this->HK_SM1 = 0x70 + atoi(buf + 10) - 1;
-				continue;
-			}
-
-			if (_strnicmp(buf, "HK_SM2=", 7) == 0) {
-				this->HK_SM2_Method = buf[7] - 0x30;
-				this->HK_SM2 = buf[9];
-				if ((this->HK_SM2 == 0x46) && (buf[10] > 0x30) && (buf[10] < 0x40))
-					this->HK_SM2 = 0x70 + atoi(buf + 10) - 1;
-				continue;
-			}
-
-			if (_strnicmp(buf, "HK_TG_BS=", 9) == 0) {
-				this->HK_TG_BS_Method = buf[9] - 0x30;
-				this->HK_TG_BS = buf[11];
-				if ((this->HK_TG_BS == 0x46) && (buf[12] > 0x30) && (buf[12] < 0x40))
-					this->HK_TG_BS = 0x70 + atoi(buf + 12) - 1;
-				continue;
-			}
-
-			if (_strnicmp(buf, "HK_TG_BM=", 9) == 0) {
-				this->HK_TG_BM_Method = buf[9] - 0x30;
-				this->HK_TG_BM = buf[11];
-				if ((this->HK_TG_BM == 0x46) && (buf[12] > 0x30) && (buf[12] < 0x40))
-					this->HK_TG_BM = 0x70 + atoi(buf + 12) - 1;
-				continue;
-			}
-
-			if (_strnicmp(buf, "HK_TG_MS=", 9) == 0) {
-				this->HK_TG_MS_Method = buf[9] - 0x30;
-				this->HK_TG_MS = buf[11];
-				if ((this->HK_TG_MS == 0x46) && (buf[12] > 0x30) && (buf[12] < 0x40))
-					this->HK_TG_MS = 0x70 + atoi(buf + 12) - 1;
-				continue;
-			}
-
-			if (_strnicmp(buf, "HK_TG_12=", 9) == 0) {
-				this->HK_TG_12_Method = buf[9] - 0x30;
-				this->HK_TG_12 = buf[11];
-				if ((this->HK_TG_12 == 0x46) && (buf[12] > 0x30) && (buf[12] < 0x40))
-					this->HK_TG_12 = 0x70 + atoi(buf + 12) - 1;
-				continue;
-			}
 
 			if (_strnicmp(buf, "IconColorFan=", 13) == 0) {
 				this->IconColorFan = atoi(buf + 13);
@@ -450,165 +381,8 @@ FANCONTROL::ReadConfig(const char* configfile)
 				continue;
 			}
 
-			if (_strnicmp(buf, "SensorName1=", 12) == 0) {
-				strncpy_s(this->gSensorNames[0], sizeof(this->gSensorNames[0]), buf + 12, 3);
+			if (ParseIndexedSensorConfig(buf))
 				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName2=", 12) == 0) {
-				strncpy_s(this->gSensorNames[1], sizeof(this->gSensorNames[1]), buf + 12, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName3=", 12) == 0) {
-				strncpy_s(this->gSensorNames[2], sizeof(this->gSensorNames[2]), buf + 12, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName4=", 12) == 0) {
-				strncpy_s(this->gSensorNames[3], sizeof(this->gSensorNames[3]), buf + 12, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName5=", 12) == 0) {
-				strncpy_s(this->gSensorNames[4], sizeof(this->gSensorNames[4]), buf + 12, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName6=", 12) == 0) {
-				strncpy_s(this->gSensorNames[5], sizeof(this->gSensorNames[5]), buf + 12, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName7=", 12) == 0) {
-				strncpy_s(this->gSensorNames[6], sizeof(this->gSensorNames[6]), buf + 12, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName8=", 12) == 0) {
-				strncpy_s(this->gSensorNames[7], sizeof(this->gSensorNames[7]), buf + 12, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName9=", 12) == 0) {
-				strncpy_s(this->gSensorNames[8], sizeof(this->gSensorNames[8]), buf + 12, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName10=", 13) == 0) {
-				strncpy_s(this->gSensorNames[9], sizeof(this->gSensorNames[9]), buf + 13, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName11=", 13) == 0) {
-				strncpy_s(this->gSensorNames[10], sizeof(this->gSensorNames[10]), buf + 13, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName12=", 13) == 0) {
-				strncpy_s(this->gSensorNames[11], sizeof(this->gSensorNames[11]), buf + 13, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName13=", 13) == 0) {
-				strncpy_s(this->gSensorNames[12], sizeof(this->gSensorNames[12]), buf + 13, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName14=", 13) == 0) {
-				strncpy_s(this->gSensorNames[13], sizeof(this->gSensorNames[13]), buf + 13, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName15=", 13) == 0) {
-				strncpy_s(this->gSensorNames[14], sizeof(this->gSensorNames[14]), buf + 13, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorName16=", 13) == 0) {
-				strncpy_s(this->gSensorNames[15], sizeof(this->gSensorNames[15]), buf + 13, 3);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset1=", 14) == 0) {
-				sscanf_s(buf + 14, "%d %d %d", &this->SensorOffset[0].offs, &this->SensorOffset[0].hystMin, &this->SensorOffset[0].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset2=", 14) == 0) {
-				sscanf_s(buf + 14, "%d %d %d", &this->SensorOffset[1].offs, &this->SensorOffset[1].hystMin, &this->SensorOffset[1].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset3=", 14) == 0) {
-				sscanf_s(buf + 14, "%d %d %d", &this->SensorOffset[2].offs, &this->SensorOffset[2].hystMin, &this->SensorOffset[2].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset4=", 14) == 0) {
-				sscanf_s(buf + 14, "%d %d %d", &this->SensorOffset[3].offs, &this->SensorOffset[3].hystMin, &this->SensorOffset[3].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset5=", 14) == 0) {
-				sscanf_s(buf + 14, "%d %d %d", &this->SensorOffset[4].offs, &this->SensorOffset[4].hystMin, &this->SensorOffset[4].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset6=", 14) == 0) {
-				sscanf_s(buf + 14, "%d %d %d", &this->SensorOffset[5].offs, &this->SensorOffset[5].hystMin, &this->SensorOffset[5].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset7=", 14) == 0) {
-				sscanf_s(buf + 14, "%d %d %d", &this->SensorOffset[6].offs, &this->SensorOffset[6].hystMin, &this->SensorOffset[6].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset8=", 14) == 0) {
-				sscanf_s(buf + 14, "%d %d %d", &this->SensorOffset[7].offs, &this->SensorOffset[7].hystMin, &this->SensorOffset[7].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset9=", 14) == 0) {
-				sscanf_s(buf + 14, "%d %d %d", &this->SensorOffset[8].offs, &this->SensorOffset[8].hystMin, &this->SensorOffset[8].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset10=", 15) == 0) {
-				sscanf_s(buf + 15, "%d %d %d", &this->SensorOffset[9].offs, &this->SensorOffset[9].hystMin, &this->SensorOffset[9].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset11=", 15) == 0) {
-				sscanf_s(buf + 15, "%d %d %d", &this->SensorOffset[10].offs, &this->SensorOffset[10].hystMin, &this->SensorOffset[10].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset12=", 15) == 0) {
-				sscanf_s(buf + 15, "%d %d %d", &this->SensorOffset[11].offs, &this->SensorOffset[11].hystMin, &this->SensorOffset[11].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset13=", 15) == 0) {
-				sscanf_s(buf + 15, "%d %d %d", &this->SensorOffset[12].offs, &this->SensorOffset[12].hystMin, &this->SensorOffset[12].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset14=", 15) == 0) {
-				sscanf_s(buf + 15, "%d %d %d", &this->SensorOffset[13].offs, &this->SensorOffset[13].hystMin, &this->SensorOffset[13].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset15=", 15) == 0) {
-				sscanf_s(buf + 15, "%d %d %d", &this->SensorOffset[14].offs, &this->SensorOffset[14].hystMin, &this->SensorOffset[14].hystMax);
-				continue;
-			}
-
-			if (_strnicmp(buf, "SensorOffset16=", 15) == 0) {
-				sscanf_s(buf + 15, "%d %d %d", &this->SensorOffset[15].offs, &this->SensorOffset[15].hystMin, &this->SensorOffset[15].hystMax);
-				continue;
-			}
 
 			if (_strnicmp(buf, "IgnoreSensors=", 14) == 0) {
 				char filtered[sizeof(this->IgnoreSensors)]{};
@@ -863,6 +637,62 @@ FANCONTROL::ReadConfig(const char* configfile)
 
 	return ok;
 }
+
+// Legacy keys are disjoint, case-insensitive prefixes ending in '='.
+// ReadConfig supplies a zero-initialized complete line buffer.
+bool FANCONTROL::ParseLegacyHotkey(const char (&buf)[1024]) {
+	struct Binding {
+		const char* prefix;
+		int FANCONTROL::*method;
+		int FANCONTROL::*key;
+	};
+	static const Binding bindings[] = {
+		{"HK_BIOS=", &FANCONTROL::HK_BIOS_Method, &FANCONTROL::HK_BIOS},
+		{"HK_Manual=", &FANCONTROL::HK_Manual_Method, &FANCONTROL::HK_Manual},
+		{"HK_Smart=", &FANCONTROL::HK_Smart_Method, &FANCONTROL::HK_Smart},
+		{"HK_SM1=", &FANCONTROL::HK_SM1_Method, &FANCONTROL::HK_SM1},
+		{"HK_SM2=", &FANCONTROL::HK_SM2_Method, &FANCONTROL::HK_SM2},
+		{"HK_TG_BS=", &FANCONTROL::HK_TG_BS_Method, &FANCONTROL::HK_TG_BS},
+		{"HK_TG_BM=", &FANCONTROL::HK_TG_BM_Method, &FANCONTROL::HK_TG_BM},
+		{"HK_TG_MS=", &FANCONTROL::HK_TG_MS_Method, &FANCONTROL::HK_TG_MS},
+		{"HK_TG_12=", &FANCONTROL::HK_TG_12_Method, &FANCONTROL::HK_TG_12},
+
+	};
+	for (const auto& binding : bindings) {
+		const size_t n = strlen(binding.prefix);
+		if (_strnicmp(buf, binding.prefix, n) != 0)
+			continue;
+		this->*(binding.method) = buf[n] - 0x30;
+		int key = buf[n+2];
+		if (key == 0x46 && buf[n+3] > 0x30 && buf[n+3] < 0x40)
+			key = 0x70 + atoi(buf+n+3) - 1;
+		this->*(binding.key) = key;
+		return true;
+	}
+	return false;
+}
+
+bool FANCONTROL::ParseIndexedSensorConfig(const char* buf) {
+	if (_strnicmp(buf, "Sensor", 6) != 0) return false;
+	for (unsigned i = 0; i < ARRAYMAX(SensorOffset); ++i) {
+		char key[32];
+		sprintf_s(key, sizeof(key), "SensorName%u=", i+1);
+		size_t n = strlen(key);
+		if (_strnicmp(buf, key, n) == 0) {
+			strncpy_s(gSensorNames[i], sizeof(gSensorNames[i]), buf+n, 3);
+			return true;
+		}
+		sprintf_s(key, sizeof(key), "SensorOffset%u=", i+1);
+		n = strlen(key);
+		if (_strnicmp(buf, key, n) == 0) {
+			sscanf_s(buf+n, "%d %d %d", &SensorOffset[i].offs,
+			    &SensorOffset[i].hystMin, &SensorOffset[i].hystMax);
+			return true;
+		}
+	}
+	return false;
+}
+
 
 //-------------------------------------------------------------------------
 //  localized date&time
