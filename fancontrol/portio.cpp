@@ -453,36 +453,39 @@ FANCONTROL::WriteByteToEC(int offset, char NewData) {
 namespace {
 struct R17Transport {
     bool synced=true;
-    ULONGLONG deadline=GetTickCount64()+900;
+    ULONGLONG deadline=GetTickCount64()+900, transaction_deadline=0;
     bool ready(unsigned mask,unsigned expected) {
-        const auto stop=GetTickCount64()+100;
         for (;;) {
             UCHAR s=0;
             if(!PortAccess_TryReadByte(0x1604,s))return false;
             if((s&mask)==expected)return true;
-            if(GetTickCount64()>=stop || GetTickCount64()>=deadline)return false;
+            if(GetTickCount64()>=transaction_deadline)return false;
             Sleep(1);
         }
     }
     bool idle(){
+        if(!synced)return false;
         UCHAR s=0;
-        return synced && PortAccess_TryReadByte(0x1604,s) && (s&3)==0;
+        if(!PortAccess_TryReadByte(0x1604,s) || (s&3)!=0)synced=false;
+        return synced;
     }
     bool put(unsigned port,UCHAR v){return PortAccess_TryWriteByte(static_cast<USHORT>(port),v);}
     bool start(UCHAR cmd,UCHAR addr){
-        if(!synced || GetTickCount64()>=deadline)return false;
-        if(!idle()){synced=false;return false;}
+        if(!synced || GetTickCount64()>=deadline || !idle())return false;
+        // Budget only admits new transactions. An admitted transaction has
+        // its own bounded handshake and must retire before another starts.
+        transaction_deadline=GetTickCount64()+100;
         synced=false;
         return put(0x1604,cmd)&&ready(2,0)&&put(0x1600,addr)&&ready(2,0);
     }
     bool read(unsigned addr,UCHAR& value){
         if(!start(0x80,static_cast<UCHAR>(addr)) || !ready(1,1) ||
-           !PortAccess_TryReadByte(0x1600,value))return false;
+           !PortAccess_TryReadByte(0x1600,value) || !ready(3,0))return false;
         synced=true;return true;
     }
     bool select(UCHAR page){
         if(page!=0x56 && page!=96)return false;
-        if(!start(0x81,0x81)||!put(0x1600,page)||!ready(2,0))return false;
+        if(!start(0x81,0x81)||!put(0x1600,page)||!ready(3,0))return false;
         synced=true;return true;
     }
     void restore_budget(){deadline=GetTickCount64()+600;}
