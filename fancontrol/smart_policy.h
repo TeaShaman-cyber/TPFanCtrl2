@@ -157,37 +157,8 @@ public:
 			late_up_ = false;
 			if (late) return {Kind::Hold, -1, Reason::PollGapReanchor};
 		}
-		if (firmware_ || s.level == 128) {
-			firmware_ = true;
-			if (s.level != 128 || !s.acknowledged)
-				return handback(s, Reason::FirmwareUnconfirmed);
-			if (late) {
-				recovering_ = false;
-				return {Kind::Hold, -1, Reason::PollGapReanchor};
-			}
-			if (!allow_decrease || s.temperature > config_.recover) {
-				recovering_ = false;
-				return hold();
-			}
-			if (!recovering_) {
-				recovering_ = true;
-				since_ = s.time_ms;
-				return hold();
-			}
-			if (s.time_ms-since_ < config_.recovery_ms)
-				return hold();
-			const double target = target_rpm(config_, s.temperature);
-			int level = config_.calibration.back().level;
-			for (const auto& step : config_.calibration)
-				if (step.rpm >= target) {
-					level = step.level;
-					break;
-				}
-			// Recover to a running step first; stopping needs its own dwell.
-			if (level == 0) level = 1;
-			recovering_ = false;
-			return request(level, s.time_ms, Reason::Recovery);
-		}
+		if (firmware_ || s.level == 128)
+			return recover_firmware(s, late, allow_decrease);
 		if (!s.acknowledged)
 			return handback(s, Reason::UnconfirmedLevel);
 		if (s.level < config_.calibration.front().level || s.level > config_.calibration.back().level)
@@ -196,7 +167,6 @@ public:
 		// threshold without waiting for the ordinary rise dwell.
 		if (s.level == 0 && (late || s.temperature >= config_.recover))
 			return request(1, s.time_ms, Reason::Restart);
-		const int index = s.level-config_.calibration.front().level;
 		if (s.level != last_level_) {
 			if (late && last_level_ != -1)
 				return handback(s, Reason::PollDiscontinuity);
@@ -204,7 +174,43 @@ public:
 			direction_ = 0;
 			last_level_ = s.level;
 		}
-		const auto i = static_cast<std::size_t>(index);
+		return apply_dwell(s, desired_direction(s, allow_decrease), elapsed, late);
+	}
+private:
+	Action recover_firmware(const Sample& s, bool late, bool allow_decrease) {
+		firmware_ = true;
+		if (s.level != 128 || !s.acknowledged)
+			return handback(s, Reason::FirmwareUnconfirmed);
+		if (late) {
+			recovering_ = false;
+			return {Kind::Hold, -1, Reason::PollGapReanchor};
+		}
+		if (!allow_decrease || s.temperature > config_.recover) {
+			recovering_ = false;
+			return hold();
+		}
+		if (!recovering_) {
+			recovering_ = true;
+			since_ = s.time_ms;
+			return hold();
+		}
+		if (s.time_ms-since_ < config_.recovery_ms)
+			return hold();
+		const double target = target_rpm(config_, s.temperature);
+		int level = config_.calibration.back().level;
+		for (const auto& step : config_.calibration)
+			if (step.rpm >= target) {
+				level = step.level;
+				break;
+			}
+		// Recover to a running step first; stopping needs its own dwell.
+		if (level == 0) level = 1;
+		recovering_ = false;
+		return request(level, s.time_ms, Reason::Recovery);
+	}
+	// Caller has already checked the observed level and configuration.
+	int desired_direction(const Sample& s, bool allow_decrease) const {
+		const auto i = static_cast<std::size_t>(s.level-config_.calibration.front().level);
 		const auto& steps = config_.calibration;
 		const double target = target_rpm(config_, s.temperature);
 		int direction = 0;
@@ -216,13 +222,15 @@ public:
 		if (direction < 0 && s.level == 1 && steps.front().level == 0 &&
 		    s.temperature >= config_.recover)
 			direction = 0;
+		if (direction < 0 && !allow_decrease) direction = 0;
+		return direction;
+	}
+	Action apply_dwell(const Sample& s, int direction, unsigned long long elapsed, bool late) {
 		// A late but valid observation is not a transport or thermal failure.
 		// Do not credit unobserved time in either direction. Two late
 		// observations of upward demand, without an intervening reversal or
 		// level change, may advance one confirmed adjacent step. This prevents
 		// frequent timing gaps from indefinitely starving cooling.
-		// Do not carry fall dwell through a feedback-quality veto.
-		if (direction < 0 && !allow_decrease) direction = 0;
 		if (direction <= 0) late_up_ = false;
 		if (late) {
 			direction_ = 0;
@@ -255,13 +263,12 @@ public:
 			return request(s.level+1,s.time_ms, Reason::RiseDwell);
 		}
 		// Stopping is more expensive than ordinary downward steps.
-		const auto dwell = direction < 0 && s.level == 1 && steps.front().level == 0 && config_.fall_ms < 30000
+		const auto dwell = direction < 0 && s.level == 1 && config_.calibration.front().level == 0 && config_.fall_ms < 30000
 		    ? 30000ULL : (direction > 0 ? config_.rise_ms : config_.fall_ms);
 		if (s.time_ms-since_ < dwell)
 			return hold();
 		return request(s.level+direction, s.time_ms, direction > 0 ? Reason::RiseDwell : Reason::FallDwell);
 	}
-private:
 	static Action hold() { return {Kind::Hold, -1}; }
 	Action host_fault(const Sample& s, Reason thermal_reason, bool late, bool nonmonotonic, bool allow_decrease) {
 		if (!fault_) {
