@@ -47,7 +47,7 @@ void* CreateMutex(void*,int,const char*){return reinterpret_cast<void*>(1);}
 int WaitForSingleObject(void*,int){return 0;}
 int GetCurrentProcess(){return 1;}
 bool SetPriorityClass(int,int){return true;}
-int fopen_s(FILE** f,const char* path,const char* mode){*f=fopen(path,mode);return *f?0:1;}
+int fopen_s(FILE** f,const char* path,const char* mode){assert(strcmp(mode,"rb")==0);*f=fopen(path,mode);return *f?0:1;}
 void strcpy_s(char* p,size_t n,const char* s){assert(strlen(s)<n);strcpy(p,s);}
 void strncpy_s(char* p,size_t n,const char* s,size_t count){assert(count<n);size_t k=strnlen(s,count);memcpy(p,s,k);p[k]=0;}
 void strcat_s(char* p,size_t n,const char* s){assert(strlen(p)+strlen(s)<n);strcat(p,s);}
@@ -119,6 +119,18 @@ int main(int argc,char** argv){
  }else if(scenario=="disabled_after_error"){
   load(f,"Active=2\nR17FloorMonitor=1\nNvmeMonitor=1\nSmartMsrShadow=1\nLidSmartLevel=2\nIgnoreSensors="+std::string(256,'a')+"\n",false);
   assert(!f.R17FloorEnabled&&!f.NvmeMonitorEnabled&&!f.SmartMsrShadow&&f.LidSmartLevel==0&&f.ActiveMode==1);
+ }else if(scenario=="dos_eof"){
+  std::string data="Active=2\r\nR17FloorMonitor=1";
+  data.push_back(0x1a);data+="invalid\r\n";
+  load(f,data,false);
+  assert(!f.R17FloorEnabled&&f.ActiveMode==1);
+ }else if(scenario=="crlf"){
+  load(f,"Active=2\r\nR17FloorMonitor=1\r\nSensorName1=x\r\n"+std::string(1023,'#')+"\r\nEcTelemetryWaitMs=30");
+  assert(f.ActiveMode==2&&f.R17FloorEnabled&&f.EcTelemetryWaitMs==30);
+  assert(std::string(f.gSensorNames[0])=="x\n");
+ }else if(scenario=="audit_fallback"){
+  load(f,"Active=2\nEcTelemetryWaitMs=30\nIgnoreSensors="+std::string(256,'a')+"\n",false);
+  assert(f.ActiveMode==1&&f.EcTelemetryWaitMs==-1);
  }else if(scenario=="exact_ignore"){
   load(f,"Active=2\nIgnoreSensors="+std::string(255,'a')+"\n");
   assert(strlen(f.IgnoreSensors)==255&&f.ActiveMode==2);
@@ -164,5 +176,5 @@ int main(int argc,char** argv){
     cpp.write_text(code)
     subprocess.run(["g++", "-std=c++17", "-I", str(root / "fancontrol"),
                     str(cpp), "-o", str(exe)], check=True)
-    for scenario in ("normal", "boundary", "labels", "ignore", "levels", "levels2", "long_line", "nul_line", "disabled_after_error", "exact_ignore", "passive", "indexed", "hotkeys"):
+    for scenario in ("normal", "boundary", "labels", "ignore", "levels", "levels2", "long_line", "nul_line", "disabled_after_error", "exact_ignore", "passive", "indexed", "hotkeys", "dos_eof", "crlf", "audit_fallback"):
         subprocess.run([str(exe), scenario], cwd=tmp_path, check=True)
