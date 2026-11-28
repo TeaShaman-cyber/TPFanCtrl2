@@ -30,6 +30,7 @@ FANCONTROL::ReadConfig(const char* configfile)
 	char buf[1024];
 
 	int i, ok = false, lcnt1 = 0, lcnt2 = 0;
+	bool invalidBounds = false;
 
 	int ProcessPriority = 2;
 
@@ -72,10 +73,27 @@ FANCONTROL::ReadConfig(const char* configfile)
 	FILE* f;
 	errno_t errf = fopen_s(&f, configfile, "r");
 	if (!errf) {
-		while (!feof(f)) {
-			strcpy_s(buf, sizeof(buf), "");
-
-			fgets(buf, sizeof(buf), f);
+		for (;;) {
+			// Read a whole physical line, even on invalid input. Never parse
+			// a continuation or a NUL-truncated opt-in as a separate setting.
+			setzero(buf, sizeof(buf));
+			size_t length = 0;
+			bool invalidLine = false;
+			int ch;
+			while ((ch = fgetc(f)) != EOF && ch != '\n') {
+				if (ch == 0 || length == sizeof(buf) - 1)
+					invalidLine = true;
+				else if (!invalidLine)
+					buf[length++] = static_cast<char>(ch);
+			}
+			if (ch == EOF && length == 0 && !invalidLine) break;
+			if (invalidLine) {
+				invalidBounds = true;
+				continue;
+			}
+			if (ch == '\n' && length < sizeof(buf) - 1)
+				buf[length++] = '\n';
+			buf[length] = 0;
 
 			if (buf[0] == '/' || buf[0] == '#' || buf[0] == ';')
 				continue;
@@ -157,8 +175,9 @@ FANCONTROL::ReadConfig(const char* configfile)
 
 			if (_strnicmp(buf, "MenuLabelSM1=", 13) == 0) {
 				char* p = buf + 13, * p2 = this->MenuLabelSM1;
+				const char* end = this->MenuLabelSM1 + sizeof(this->MenuLabelSM1) - 1;
 				while (*p != '/' && *p != '\0') {	// copy until '/' excluding tab, carr ret, new line
-					if (*p != '\t' && *p != '\r' && *p != '\n')
+					if (*p != '\t' && *p != '\r' && *p != '\n' && p2 < end)
 						*p2++ = *p;
 					p++;
 				}
@@ -168,8 +187,9 @@ FANCONTROL::ReadConfig(const char* configfile)
 
 			if (_strnicmp(buf, "MenuLabelSM2=", 13) == 0) {
 				char* p = buf + 13, * p2 = this->MenuLabelSM2;
+				const char* end = this->MenuLabelSM2 + sizeof(this->MenuLabelSM2) - 1;
 				while (*p != '/' && *p != '\0') {	// copy until '/' excluding tab, carr ret, new line
-					if (*p != '\t' && *p != '\r' && *p != '\n')
+					if (*p != '\t' && *p != '\r' && *p != '\n' && p2 < end)
 						*p2++ = *p;
 					p++;
 				}
@@ -195,6 +215,10 @@ FANCONTROL::ReadConfig(const char* configfile)
 			}
 
 			if (_strnicmp(buf, "level=", 6) == 0) {
+				if (lcnt1 >= static_cast<int>(ARRAYMAX(this->SmartLevels)) - 1) {
+					invalidBounds = true;
+					continue;
+				}
 				sscanf_s(buf + 6, "%d %d %d %d", &this->SmartLevels[lcnt1].temp, &this->SmartLevels[lcnt1].fan, &this->SmartLevels[lcnt1].hystUp, &this->SmartLevels[lcnt1].hystDown);
 				sscanf_s(buf + 6, "%d %d %d %d", &this->SmartLevels1[lcnt1].temp1, &this->SmartLevels1[lcnt1].fan1, &this->SmartLevels1[lcnt1].hystUp1, &this->SmartLevels1[lcnt1].hystDown1);
 				lcnt1++;
@@ -202,6 +226,10 @@ FANCONTROL::ReadConfig(const char* configfile)
 			}
 
 			if (_strnicmp(buf, "level2=", 7) == 0) {
+				if (lcnt2 >= static_cast<int>(ARRAYMAX(this->SmartLevels2)) - 1) {
+					invalidBounds = true;
+					continue;
+				}
 				sscanf_s(buf + 7, "%d %d %d %d", &this->SmartLevels2[lcnt2].temp2, &this->SmartLevels2[lcnt2].fan2, &this->SmartLevels2[lcnt2].hystUp2, &this->SmartLevels2[lcnt2].hystDown2);
 				lcnt2++;
 				continue;
@@ -583,18 +611,39 @@ FANCONTROL::ReadConfig(const char* configfile)
 			}
 
 			if (_strnicmp(buf, "IgnoreSensors=", 14) == 0) {
-				char* p = buf + 14, * p2 = this->IgnoreSensors;
-				while (*p) {	// copy excluding space and tab
-					if (*p != ' ' && *p != '\t' && *p != '\r' && *p != '\n')
-						*p2++ = *p;
-					p++;
+				char filtered[sizeof(this->IgnoreSensors)]{};
+				size_t count = 0;
+				bool overflow = false;
+				for (const char* p = buf + 14; *p; ++p) {
+					if (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+						continue;
+					if (count == sizeof(filtered) - 1) {
+						invalidBounds = overflow = true;
+						break;
+					}
+					filtered[count++] = *p;
 				}
-				*p2 = '\0';
+				if (!overflow)
+					strcpy_s(this->IgnoreSensors, sizeof(this->IgnoreSensors), filtered);
 				continue;
 			}
 		}
 
+		if (ferror(f)) invalidBounds = true;
 		fclose(f);
+
+		if (invalidBounds) {
+			this->InitSmartLevels();
+			lcnt1 = lcnt2 = 0;
+			if (this->ActiveMode != 0) this->ActiveMode = 1;
+			this->LidSmartLevel = 0;
+			this->SmartLive = smart_policy::Live{};
+			this->SmartShadow = smart_policy::Shadow{};
+			this->R17FloorEnabled = false;
+			this->SmartMsrShadow = false;
+			this->NvmeMonitorEnabled = false;
+			this->Trace("Invalid configuration bounds or file read; default levels, BIOS startup when active");
+		}
 
 		if (this->StayOnTop)
 			this->hwndDialog = ::CreateDialogParam(hinstapp,
@@ -623,7 +672,7 @@ FANCONTROL::ReadConfig(const char* configfile)
 			this->SmartLevels2[lcnt2].fan2 = 0x80;
 		}
 
-		ok = true;
+		ok = !invalidBounds;
 
 		extern bool g_clientMode;
 
