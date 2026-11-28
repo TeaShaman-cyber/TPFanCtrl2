@@ -33,10 +33,11 @@ struct FANCONTROL {
     bool EcTempReport=false;
     ec_tach::Frame EcTachFrame{};
     bool EcTachReport=false;
-    int reads=0, scenario=0;
+    int reads=0, scenario=0, failAt=0, lockAttempts=0;
+    bool lockAllowed=true;
     std::vector<int> budgets;
     std::string trace;
-    bool LockECAccess(){locked=true;tick+=17;return true;}
+    bool LockECAccess(){++lockAttempts;if(!lockAllowed)return false;locked=true;tick+=17;return true;}
     void FreeECAccess(){assert(locked);locked=false;}
     void Trace(const char* p){assert(!locked);assert(strlen(p)<160);trace+=p;}
     bool SampleMatch(FCSTATE* a,FCSTATE* b){return a->FanCtrl==b->FanCtrl;}
@@ -59,7 +60,7 @@ struct FANCONTROL {
             p->Sensors[0]=65;
             EcReadReady[0]=EcReadReady[1]=EcReadReady[2]=1;
         }
-        return scenario!=2;
+        return scenario!=2 && reads!=failAt;
     }
     bool ReadEcStatus(FCSTATE*);
 };
@@ -126,6 +127,26 @@ int main(){
     assert(!disabled.EcTachReport && !dual.EcTachReport && f.EcTachFrame.begin==0);
     assert(fail.budgets[0]==30&&fail.budgets[1]==30);
     for(unsigned i=2;i<fail.budgets.size();i++)assert(fail.budgets[i]==0);
+    FANCONTROL nullArg;
+    assert(!nullArg.ReadEcStatus(nullptr)&&nullArg.lockAttempts==0&&nullArg.reads==0);
+    FANCONTROL lockFail;lockFail.lockAllowed=false;
+    s.FanCtrl=77;
+    assert(!lockFail.ReadEcStatus(&s)&&lockFail.lockAttempts==1&&lockFail.reads==0&&!lockFail.locked&&s.FanCtrl==77);
+    for(int i:{1,2}){
+        FANCONTROL partial;partial.failAt=i;
+        assert(partial.ReadEcStatus(&s)&&partial.reads==4&&!partial.locked);
+        assert(partial.budgets==std::vector<int>({30,30,0,0}));
+        assert(partial.trace.find("tries=2")!=std::string::npos);
+    }
+    FANCONTROL twr;twr.UseTWR=true;
+    assert(twr.ReadEcStatus(&s)&&twr.trace.empty()&&!twr.EcTachReport&&!twr.EcTempReport);
+    assert(twr.budgets==std::vector<int>({-1,-1}));
+    FANCONTROL expired;expired.scenario=11;expired.LastEcAuditLog=GetTickCount64()-10000;
+    assert(expired.ReadEcStatus(&s)&&expired.EcTachReport&&expired.EcTempReport);
+    assert(expired.trace.find("EcTempShadow")!=std::string::npos);
+    FANCONTROL noPublish;noPublish.scenario=2;s.FanCtrl=77;
+    assert(!noPublish.ReadEcStatus(&s)&&s.FanCtrl==77&&!noPublish.locked);
+
 }
 """
     cpp = tmp_path / "audit.cpp"

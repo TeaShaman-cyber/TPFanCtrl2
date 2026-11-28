@@ -48,7 +48,8 @@ public:
  bool FanCommandPending=false;
  int MaxTemp=60,PreviousMode=2,Lev64Norm=0;
  struct {int temp,fan,hystUp,hystDown;} SmartLevels[3]={{50,5,0,0},{70,7,0,0},{-1,0,0,0}};
- bool FanSpunUp(){return true;}
+ bool spun=true;
+ bool FanSpunUp(){return spun;}
  void SmartControl();
  struct FCSTATE{
   char FanCtrl=5,Fan2Ctrl=5,Fan1SpeedLo=0,Fan1SpeedHi=0,Fan2SpeedLo=0,Fan2SpeedHi=0,Sensors[12]{};
@@ -165,6 +166,36 @@ int main(){
   fakeTwrAllowed=true; // fake status stays zero: command never acknowledged
   check(!f.ReadEcRaw(&state)&&f.levelWrites==0,"TWR retry exhaustion rejects sample");
   fakeTwrAllowed=false;}
+
+ // Legacy Smart policy boundaries, independent fresh state per scenario.
+ for(int temp:{-1,0,111}){
+  FANCONTROL f;f.MaxTemp=temp;f.SmartControl();
+  check(f.level[0]==(char)128,"invalid temperature requests BIOS");
+  FANCONTROL b;b.State.FanCtrl=128;b.level[0]=128;b.MaxTemp=temp;
+  b.SmartControl();check(b.levelWrites==0,"invalid temperature already BIOS no write");
+ }
+ for(int previous:{1,3}){
+  FANCONTROL f;f.PreviousMode=previous;f.MaxTemp=40;f.SmartControl();
+  check(f.level[0]==0,"mode transition recalculates from zero");
+ }
+ {FANCONTROL f;f.State.FanCtrl=128;f.level[0]=128;f.MaxTemp=75;
+  f.SmartControl();check(f.level[0]==7,"BIOS level recalculated");}
+ for(int t:{74,75,76}){
+  FANCONTROL f;f.SmartLevels[1].hystUp=5;f.MaxTemp=t;f.SmartControl();
+  check(f.level[0]==(t<75?5:7),"upward hysteresis inclusive boundary");
+ }
+ for(int t:{39,40,41}){
+  FANCONTROL f;f.State.FanCtrl=7;f.level[0]=7;f.SmartLevels[0].hystDown=10;
+  f.SmartLevels[1].temp=70;f.MaxTemp=t;f.SmartControl();
+  check(f.level[0]==(t<=40?5:7),"downward hysteresis inclusive boundary");
+ }
+ for(bool spun:{false,true}){
+  FANCONTROL f;f.SmartLevels[1].fan=64;f.MaxTemp=75;f.spun=spun;
+  f.SmartControl();check(f.level[0]==(spun?64:7),"disengaged mode waits for spinup");
+ }
+ {FANCONTROL f;f.State.FanCtrl=64;f.level[0]=64;f.Lev64Norm=1;
+  f.SmartLevels[1].fan=64;f.MaxTemp=75;f.SmartControl();
+  check(f.levelWrites==0,"normal disengaged level holds");}
  return failures?1:0;
 }
 """
