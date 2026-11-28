@@ -153,7 +153,7 @@ uint64_t GetTickCount64(){return tick++;}
 constexpr int WM__NEWDATA=1;
 void PostMessage(int,int,int,int){++posted;}
 struct FANCONTROL {
-    bool SmartMsrShadow=false, CpuMsrAttempted=false;
+    bool SmartMsrShadow=false, CpuMsrAttempted=false, R17FloorEnabled=false;
     unsigned long long CpuWorkerEpoch=0, CpuPollEpoch=0;
     int State=0, hwndDialog=0, ec_ok=1;
     cpu_msr::Frame CpuMsrFrame;
@@ -182,6 +182,8 @@ int main(){
     f.ec_ok=1; ++f.CpuPollEpoch; f.WorkThread();
     assert(f.CpuMsr.closes==1 && f.CpuMsr.opens==2 && f.CpuMsr.samples==3 && f.CpuMsrFrame.valid);
     assert(posted==5);
+    FANCONTROL diagnostic; diagnostic.R17FloorEnabled=true; diagnostic.WorkThread();
+    assert(diagnostic.CpuMsr.opens==1 && diagnostic.CpuMsr.samples==1 && diagnostic.CpuMsrFrame.valid);
     assert(f.SmartPoll.worker < f.SmartPoll.ec_done && f.SmartPoll.ec_done < f.SmartPoll.done);
 }
 '''
@@ -625,5 +627,14 @@ def test_qualified_thermal_input(tmp_path):
     exe = tmp_path / "qualified-thermal"
     subprocess.run(["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                     "-I", str(root / "fancontrol"), str(root / "tests/qualified_thermal_test.cpp"),
+                    "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+
+
+def test_r17_floor_transaction(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    exe = tmp_path / "r17-floor"
+    subprocess.run(["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                    "-I", str(root / "fancontrol"), str(root / "tests/r17_floor_test.cpp"),
                     "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)

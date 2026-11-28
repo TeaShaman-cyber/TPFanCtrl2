@@ -117,6 +117,9 @@ protected:
 	bool StrictEcReadObf = false;
 	// -1: disabled, 0: observe, 1..30: bounded wait per telemetry byte.
 	int EcTelemetryWaitMs = -1;
+	bool R17FloorEnabled=false, R17FloorInhibited=false;
+	unsigned long long LastR17Floor=0;
+	void ObserveR17Floor();
 	int EcAuditWaitMs = -1;
 	int EcReadReady[3] = {-1,-1,-1};
 	int EcExtraReady[12]{};
@@ -262,10 +265,13 @@ protected:
 	bool SampleMatch(FCSTATE* smp1, FCSTATE* smp2);
 
 	bool ReadEcStatus(FCSTATE* pfcstate);
+    void PublishEcPairAudit(const FCSTATE&, const FCSTATE&, const int*, const int*, const int*, int, unsigned long long, unsigned long long);
 
 	bool ReadEcRaw(FCSTATE* pfcstate);
 	bool SelectFan(char fan);
 
+	void ComputeLegacyTemperature();
+	void UpdateLegacyDisplay();
 	bool HandleData(bool joined);
 
 	smart_policy::Shadow SmartShadow;
@@ -350,6 +356,8 @@ protected:
 	// misc.cpp
 
 	int ReadConfig(const char* filename);
+	bool ParseLegacyHotkey(const char (&buf)[1024]);
+	bool ParseIndexedSensorConfig(const char* buf);
 
 	void Tracecsv(const char* textcsv);
 

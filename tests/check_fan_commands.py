@@ -36,7 +36,8 @@ constexpr char TP_ECOFFSET_FAN_SWITCH=0x31,TP_ECOFFSET_FAN=0x2f,TP_ECVALUE_SELFA
 constexpr int TRUE=1,FALSE=0;
 constexpr char TP_ECOFFSET_FANSPEED=0x84,TP_ECOFFSET_TEMP0=0x78,TP_ECOFFSET_TEMP1=0xc0;
 bool g_clientMode=false;
-bool PortAccess_AllowsPort(int){return false;}
+bool fakeTwrAllowed=false;
+bool PortAccess_AllowsPort(int){return fakeTwrAllowed;}
 char PortAccess_ReadByte(int){return 0;}
 void PortAccess_WriteByte(int,char){}
 class FANCONTROL{
@@ -47,7 +48,8 @@ public:
  bool FanCommandPending=false;
  int MaxTemp=60,PreviousMode=2,Lev64Norm=0;
  struct {int temp,fan,hystUp,hystDown;} SmartLevels[3]={{50,5,0,0},{70,7,0,0},{-1,0,0,0}};
- bool FanSpunUp(){return true;}
+ bool spun=true;
+ bool FanSpunUp(){return spun;}
  void SmartControl();
  struct FCSTATE{
   char FanCtrl=5,Fan2Ctrl=5,Fan1SpeedLo=0,Fan1SpeedHi=0,Fan2SpeedLo=0,Fan2SpeedHi=0,Sensors[12]{};
@@ -59,6 +61,7 @@ public:
  struct {int offs=0;} SensorOffset[12];
  std::vector<int> offsets;
  char CurrentStatus[32]="";
+ int failReadAt=0;
  int scenario=0,selector=0,selectorWrites=0,levelWrites=0,reads=0,selectorByte=0xa0;
  char level[2]={5,5};
  bool locked=false;
@@ -75,7 +78,7 @@ public:
  }
  bool ReadByteFromEC(int off,char* value){
   ++reads; offsets.push_back(off);
-  if(scenario==2 || (scenario==7 && off==0x85))return false;
+  if(reads==failReadAt || scenario==2 || (scenario==7 && off==0x85))return false;
   if(off==TP_ECOFFSET_FAN_SWITCH){*value=selectorByte;return true;}
   if(off==0x84){*value=selector?0xa0:0x50;return true;}
   if(off==0x85){*value=selector?0x10:0x12;return true;}
@@ -139,6 +142,60 @@ int main(){
  {FANCONTROL f;f.SingleFan=false;FANCONTROL::FCSTATE a,b;
   bool ok=f.ReadEcRaw(&a);f.level[1]=0;ok=ok&&f.ReadEcRaw(&b);
   check(ok&&!f.SampleMatch(&a,&b),"sample matching includes second control level");}
+
+ // Fail each read, including selector readback, fan 2 and all sensor bytes.
+ for(bool single:{true,false})for(bool ext:{true,false}){
+  FANCONTROL nominal;nominal.SingleFan=single;nominal.NoExtSensor=!ext;
+  FANCONTROL::FCSTATE state{};
+  check(nominal.ReadEcRaw(&state),"nominal read for fault matrix");
+  for(int i=1;i<=nominal.reads;++i){
+   FANCONTROL f; f.SingleFan=single;f.NoExtSensor=!ext;f.failReadAt=i;
+   FANCONTROL::FCSTATE rejected{};
+   check(!f.ReadEcRaw(&rejected)&&f.reads==i&&f.levelWrites==0,"every failed read aborts the whole sample");
+  }
+  FANCONTROL biased;biased.SingleFan=single;biased.NoExtSensor=!ext;biased.ShowBiasedTemps=true;
+  for(int i=0;i<12;++i)biased.SensorOffset[i].offs=i+1;
+  check(biased.ReadEcRaw(&state),"biased read succeeds");
+  for(int i=0;i<12;++i)
+   check(state.Sensors[i]==((i<8||ext)?55-i-1:0),"bias applies only to sampled slots");
+ }
+ {FANCONTROL f;f.UseTWR=true;FANCONTROL::FCSTATE state{};
+  check(!f.ReadEcRaw(&state)&&f.levelWrites==0,"unsupported TWR is rejected");}
+
+ {FANCONTROL f;f.UseTWR=true;FANCONTROL::FCSTATE state{};
+  fakeTwrAllowed=true; // fake status stays zero: command never acknowledged
+  check(!f.ReadEcRaw(&state)&&f.levelWrites==0,"TWR retry exhaustion rejects sample");
+  fakeTwrAllowed=false;}
+
+ // Legacy Smart policy boundaries, independent fresh state per scenario.
+ for(int temp:{-1,0,111}){
+  FANCONTROL f;f.MaxTemp=temp;f.SmartControl();
+  check(f.level[0]==(char)128,"invalid temperature requests BIOS");
+  FANCONTROL b;b.State.FanCtrl=128;b.level[0]=128;b.MaxTemp=temp;
+  b.SmartControl();check(b.levelWrites==0,"invalid temperature already BIOS no write");
+ }
+ for(int previous:{1,3}){
+  FANCONTROL f;f.PreviousMode=previous;f.MaxTemp=40;f.SmartControl();
+  check(f.level[0]==0,"mode transition recalculates from zero");
+ }
+ {FANCONTROL f;f.State.FanCtrl=128;f.level[0]=128;f.MaxTemp=75;
+  f.SmartControl();check(f.level[0]==7,"BIOS level recalculated");}
+ for(int t:{74,75,76}){
+  FANCONTROL f;f.SmartLevels[1].hystUp=5;f.MaxTemp=t;f.SmartControl();
+  check(f.level[0]==(t<75?5:7),"upward hysteresis inclusive boundary");
+ }
+ for(int t:{39,40,41}){
+  FANCONTROL f;f.State.FanCtrl=7;f.level[0]=7;f.SmartLevels[0].hystDown=10;
+  f.SmartLevels[1].temp=70;f.MaxTemp=t;f.SmartControl();
+  check(f.level[0]==(t<=40?5:7),"downward hysteresis inclusive boundary");
+ }
+ for(bool spun:{false,true}){
+  FANCONTROL f;f.SmartLevels[1].fan=64;f.MaxTemp=75;f.spun=spun;
+  f.SmartControl();check(f.level[0]==(spun?64:7),"disengaged mode waits for spinup");
+ }
+ {FANCONTROL f;f.State.FanCtrl=64;f.level[0]=64;f.Lev64Norm=1;
+  f.SmartLevels[1].fan=64;f.MaxTemp=75;f.SmartControl();
+  check(f.levelWrites==0,"normal disengaged level holds");}
  return failures?1:0;
 }
 """

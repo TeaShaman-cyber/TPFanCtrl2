@@ -34,22 +34,10 @@ constexpr auto TP_ECVALUE_SELFAN2	  = (char)0x0001;
 //-------------------------------------------------------------------------
 //  switch fan according to settings
 //-------------------------------------------------------------------------
-bool FANCONTROL::HandleData(bool joined) {
-	char obuf[256] = "",
-		 obuf2[128] = "",
-		 templist[256] = "",
-		 templist2[512],
-		 manlevel[16] = "",
-		 title2[128] = "";
+void FANCONTROL::ComputeLegacyTemperature() {
 	int i, maxtemp, imaxtemp;
-	bool ok = 0;
-
-	//
-	// determine highest temp.
-	//
-
 	// build a list of sensors to ignore, separated by "|", e.g. "|XC1|BAT|CPU|"
-	char what[16], list[128];
+	char what[16], list[sizeof(IgnoreSensors) + 2];
 	sprintf_s(list, sizeof(list), "|%s|", this->IgnoreSensors);
 	for (i = 0; list[i] != '\0'; i++) {
 		if (list[i] == ',')
@@ -118,10 +106,11 @@ bool FANCONTROL::HandleData(bool joined) {
 	this->MaxTemp = maxtemp;
 	this->iMaxTemp = imaxtemp;
 
-	//
-	// update dialog elements
-	//
+}
 
+void FANCONTROL::UpdateLegacyDisplay() {
+	char obuf2[128] = "", templist[256] = "", templist2[512], title2[128] = "";
+	int i;
 	// title string (for minimized window)
 	if (Fahrenheit)
 		sprintf_s(title2, sizeof(title2), "%d° F", this->MaxTemp * 9 / 5 + 32);
@@ -274,9 +263,15 @@ bool FANCONTROL::HandleData(bool joined) {
 
 	::SetDlgItemText(this->hwndDialog, 8112, this->CurrentStatus);
 
-	//
-	// handle fan control according to mode
-	//
+}
+
+bool FANCONTROL::HandleData(bool joined) {
+	char obuf[256] = "", manlevel[16] = "";
+	int i;
+	bool ok = 0;
+
+	this->ComputeLegacyTemperature();
+	this->UpdateLegacyDisplay();
 
 	// everything below writes the fan register, which a client never does
 	this->ShowAllFromDialog();
@@ -429,6 +424,8 @@ bool FANCONTROL::HandleData(bool joined) {
         }
         if(exitManual || exitTemp>this->ManModeExitInternal) this->CurrentMode=2;
     }
+	// Observation runs after the existing thermal and mode decisions.
+	if (joined && !this->FanCommandPending) this->ObserveR17Floor();
 
 	return ok;
 }
@@ -441,7 +438,7 @@ void FANCONTROL::QualifyThermalInput(bool joined) {
     QualifiedThermalActive=SmartLive.enabled() && SingleFan && !UseTWR && EcTelemetryWaitMs>=0;
     for(int i=0;i<12;++i) if(SensorOffset[i].offs!=0) QualifiedThermalActive=false;
     if(!QualifiedThermalActive) {EcHeat.reset();return;}
-    char list[128], what[16];
+    char list[sizeof(IgnoreSensors) + 2], what[16];
     sprintf_s(list,sizeof(list),"|%s|",IgnoreSensors);
     for(char* p=list;*p;++p) if(*p==',') *p='|';
     unsigned mask=0;
@@ -1020,56 +1017,7 @@ bool FANCONTROL::ReadEcStatus(FCSTATE* pfcstate) {
 			memcpy(pfcstate, &sample2, sizeof(*pfcstate));
 			this->EcAuditWaitMs = -1;
 			this->FreeECAccess();
-			if (audit) {
-				const auto now = GetTickCount64();
-                this->EcSlots.begin=start; this->EcSlots.end=now;
-                for(unsigned k=0;k<12;++k) this->EcSlots.slots[k]={
-                    static_cast<unsigned char>(sample1.Sensors[k]),static_cast<unsigned char>(sample2.Sensors[k]),
-                    k?extra1[k]:r1[2],k?this->EcExtraReady[k]:r2[2]};
-				// Keep both observed words, without claiming either is the
-				// true RPM. Log bounded samples of missing readiness and
-				// immediate suspect values, without extra EC transactions.
-				const unsigned lo1 = static_cast<unsigned char>(sample1.Fan1SpeedLo);
-				const unsigned hi1 = static_cast<unsigned char>(sample1.Fan1SpeedHi);
-				const unsigned lo2 = static_cast<unsigned char>(sample2.Fan1SpeedLo);
-				const unsigned hi2 = static_cast<unsigned char>(sample2.Fan1SpeedHi);
-				const unsigned t1 = static_cast<unsigned char>(sample1.Sensors[0]);
-				const unsigned t2 = static_cast<unsigned char>(sample2.Sensors[0]);
-				const bool suspect = (hi1<<8|lo1)>0x1fff || (hi2<<8|lo2)>0x1fff ||
-				    t1==hi1 || t2==hi2;
-				this->EcTachFrame = {start, now, {hi1<<8|lo1,r1[0],r1[1]}, {hi2<<8|lo2,r2[0],r2[1]}};
-				// Keep the existing bounded audit cadence and raw pair correlation.
-				this->EcTachReport = suspect || !this->LastEcAuditLog || now-this->LastEcAuditLog >= 10000;
-				const bool rawTemp = this->EcTempReport;
-				if (rawTemp) this->EcTempFrame = {start, now, t1, t2, r1[2], r2[2]};
-				this->EcTempReport = rawTemp && (suspect || !this->LastEcAuditLog || now-this->LastEcAuditLog >= 10000);
-				if (suspect || !this->LastEcAuditLog || now-this->LastEcAuditLog >= 10000) {
-					char msg[160];
-					sprintf_s(msg,sizeof(msg),
-					    "EcPair tick=%llu a=%02x%02x/%u obf=%d,%d,%d b=%02x%02x/%u obf=%d,%d,%d tries=%d lock=%llu ms=%llu",
-					    static_cast<unsigned long long>(now),
-					    hi1,lo1,t1,r1[0],r1[1],r1[2],hi2,lo2,t2,r2[0],r2[1],r2[2],i+1,
-					    static_cast<unsigned long long>(locked-start),static_cast<unsigned long long>(now-start));
-					this->Trace(msg);
-					// Shadow only: preserve the existing control sample. Never
-					// interpret offset-adjusted bytes as raw EC temperatures.
-					if (!this->ShowBiasedTemps || this->SensorOffset[0].offs == 0) {
-						const bool a = r1[2] == 1 && t1 > 0 && t1 < 128;
-						const bool b = r2[2] == 1 && t2 > 0 && t2 < 128;
-						// Keep a hotter valid observation rather than masking it.
-						const bool useA = a && (!b || t1 > t2);
-						const int value = useA ? static_cast<int>(t1) :
-						    b ? static_cast<int>(t2) : -1;
-						sprintf_s(msg, sizeof(msg),
-						    "EcTempShadow tick=%llu value=%d source=%s quality=%s",
-						    static_cast<unsigned long long>(now), value,
-						    useA ? "A" : b ? "B" : "none",
-						    a && b ? "dual" : a || b ? "single" : "unknown");
-						this->Trace(msg);
-					}
-					this->LastEcAuditLog = now;
-				}
-			}
+			if (audit) this->PublishEcPairAudit(sample1, sample2, r1, r2, extra1, i, start, locked);
 			return TRUE;
 		}
 
@@ -1082,6 +1030,60 @@ bool FANCONTROL::ReadEcStatus(FCSTATE* pfcstate) {
 	this->Trace("failed to read reliable status values from EC");
 
 	return false;
+}
+
+void FANCONTROL::PublishEcPairAudit(const FCSTATE& sample1, const FCSTATE& sample2,
+    const int* r1, const int* r2, const int* extra1, int i,
+    unsigned long long start, unsigned long long locked) {
+	const auto now = GetTickCount64();
+	this->EcSlots.begin=start; this->EcSlots.end=now;
+	for(unsigned k=0;k<12;++k) this->EcSlots.slots[k]={
+	    static_cast<unsigned char>(sample1.Sensors[k]),static_cast<unsigned char>(sample2.Sensors[k]),
+	    k?extra1[k]:r1[2],k?this->EcExtraReady[k]:r2[2]};
+	// Keep both observed words, without claiming either is the
+	// true RPM. Log bounded samples of missing readiness and
+	// immediate suspect values, without extra EC transactions.
+	const unsigned lo1 = static_cast<unsigned char>(sample1.Fan1SpeedLo);
+	const unsigned hi1 = static_cast<unsigned char>(sample1.Fan1SpeedHi);
+	const unsigned lo2 = static_cast<unsigned char>(sample2.Fan1SpeedLo);
+	const unsigned hi2 = static_cast<unsigned char>(sample2.Fan1SpeedHi);
+	const unsigned t1 = static_cast<unsigned char>(sample1.Sensors[0]);
+	const unsigned t2 = static_cast<unsigned char>(sample2.Sensors[0]);
+	const bool suspect = (hi1<<8|lo1)>0x1fff || (hi2<<8|lo2)>0x1fff ||
+	    t1==hi1 || t2==hi2;
+	this->EcTachFrame = {start, now, {hi1<<8|lo1,r1[0],r1[1]}, {hi2<<8|lo2,r2[0],r2[1]}};
+	// Keep the existing bounded audit cadence and raw pair correlation.
+	const bool reportDue = suspect || !this->LastEcAuditLog || now-this->LastEcAuditLog >= 10000;
+	this->EcTachReport = reportDue;
+	const bool rawTemp = this->EcTempReport;
+	if (rawTemp) this->EcTempFrame = {start, now, t1, t2, r1[2], r2[2]};
+	this->EcTempReport = rawTemp && reportDue;
+	if (reportDue) {
+		char msg[160];
+		sprintf_s(msg,sizeof(msg),
+		    "EcPair tick=%llu a=%02x%02x/%u obf=%d,%d,%d b=%02x%02x/%u obf=%d,%d,%d tries=%d lock=%llu ms=%llu",
+		    static_cast<unsigned long long>(now),
+		    hi1,lo1,t1,r1[0],r1[1],r1[2],hi2,lo2,t2,r2[0],r2[1],r2[2],i+1,
+		    static_cast<unsigned long long>(locked-start),static_cast<unsigned long long>(now-start));
+		this->Trace(msg);
+		// Shadow only: preserve the existing control sample. Never
+		// interpret offset-adjusted bytes as raw EC temperatures.
+		if (!this->ShowBiasedTemps || this->SensorOffset[0].offs == 0) {
+			const bool a = r1[2] == 1 && t1 > 0 && t1 < 128;
+			const bool b = r2[2] == 1 && t2 > 0 && t2 < 128;
+			// Keep a hotter valid observation rather than masking it.
+			const bool useA = a && (!b || t1 > t2);
+			const int value = useA ? static_cast<int>(t1) :
+			    b ? static_cast<int>(t2) : -1;
+			sprintf_s(msg, sizeof(msg),
+			    "EcTempShadow tick=%llu value=%d source=%s quality=%s",
+			    static_cast<unsigned long long>(now), value,
+			    useA ? "A" : b ? "B" : "none",
+			    a && b ? "dual" : a || b ? "single" : "unknown");
+			this->Trace(msg);
+		}
+		this->LastEcAuditLog = now;
+	}
 }
 
 //-------------------------------------------------------------------------
