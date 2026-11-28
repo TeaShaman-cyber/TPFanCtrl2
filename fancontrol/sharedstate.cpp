@@ -18,6 +18,17 @@ static const char* SHARED_NAME = "Global\\TPFanControl_State";
 static HANDLE s_map = NULL;
 static FCSHARED* s_view = NULL;
 static bool s_hasTachFields = false;
+static bool s_hasQualifiedFields = false;
+
+uint64_t SharedState_ReadQualifiedTach() {
+	if (!s_view || !s_hasQualifiedFields || s_view->qualifiedVersion != 1) return 0;
+	return static_cast<uint64_t>(::InterlockedCompareExchange64(&s_view->qualifiedTach,0,0));
+}
+
+void SharedState_PublishQualifiedTach(uint64_t word) {
+	if (!s_view || !s_hasQualifiedFields || s_view->qualifiedVersion != 1) return;
+	::InterlockedExchange64(&s_view->qualifiedTach,static_cast<int64_t>(word));
+}
 
 void SharedState_PublishTach(unsigned char lo1, unsigned char hi1,
 	unsigned char lo2, unsigned char hi2, bool strictObf) {
@@ -63,6 +74,8 @@ bool SharedState_Create() {
 	s_view->cmdSmart = -1;
 	s_hasTachFields = true;
 	s_view->tachVersion = 1;
+	s_hasQualifiedFields = true;
+	s_view->qualifiedVersion = 1;
 
 	return true;
 }
@@ -73,6 +86,9 @@ bool SharedState_Attach() {
 		return false;
 
 	s_view = (FCSHARED*)::MapViewOfFile(s_map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(FCSHARED));
+	s_hasQualifiedFields = s_view != NULL;
+	if (!s_view)
+		s_view = (FCSHARED*)::MapViewOfFile(s_map, FILE_MAP_ALL_ACCESS, 0, 0, offsetof(FCSHARED, qualifiedVersion));
 	s_hasTachFields = s_view != NULL;
 	if (!s_view)
 		s_view = (FCSHARED*)::MapViewOfFile(s_map, FILE_MAP_ALL_ACCESS, 0, 0, offsetof(FCSHARED, tachVersion));
@@ -97,6 +113,7 @@ bool SharedState_EngineRunning() {
 
 void SharedState_Close() {
 	s_hasTachFields = false;
+	s_hasQualifiedFields = false;
 	if (s_view) {
 		::UnmapViewOfFile(s_view);
 		s_view = NULL;
