@@ -59,6 +59,7 @@ public:
  struct {int offs=0;} SensorOffset[12];
  std::vector<int> offsets;
  char CurrentStatus[32]="";
+ int failReadAt=0;
  int scenario=0,selector=0,selectorWrites=0,levelWrites=0,reads=0,selectorByte=0xa0;
  char level[2]={5,5};
  bool locked=false;
@@ -75,7 +76,7 @@ public:
  }
  bool ReadByteFromEC(int off,char* value){
   ++reads; offsets.push_back(off);
-  if(scenario==2 || (scenario==7 && off==0x85))return false;
+  if(reads==failReadAt || scenario==2 || (scenario==7 && off==0x85))return false;
   if(off==TP_ECOFFSET_FAN_SWITCH){*value=selectorByte;return true;}
   if(off==0x84){*value=selector?0xa0:0x50;return true;}
   if(off==0x85){*value=selector?0x10:0x12;return true;}
@@ -139,6 +140,25 @@ int main(){
  {FANCONTROL f;f.SingleFan=false;FANCONTROL::FCSTATE a,b;
   bool ok=f.ReadEcRaw(&a);f.level[1]=0;ok=ok&&f.ReadEcRaw(&b);
   check(ok&&!f.SampleMatch(&a,&b),"sample matching includes second control level");}
+
+ // Fail each read, including selector readback, fan 2 and all sensor bytes.
+ for(bool single:{true,false})for(bool ext:{true,false}){
+  FANCONTROL nominal;nominal.SingleFan=single;nominal.NoExtSensor=!ext;
+  FANCONTROL::FCSTATE state{};
+  check(nominal.ReadEcRaw(&state),"nominal read for fault matrix");
+  for(int i=1;i<=nominal.reads;++i){
+   FANCONTROL f; f.SingleFan=single;f.NoExtSensor=!ext;f.failReadAt=i;
+   FANCONTROL::FCSTATE rejected{};
+   check(!f.ReadEcRaw(&rejected)&&f.reads==i&&f.levelWrites==0,"every failed read aborts the whole sample");
+  }
+  FANCONTROL biased;biased.SingleFan=single;biased.NoExtSensor=!ext;biased.ShowBiasedTemps=true;
+  for(int i=0;i<12;++i)biased.SensorOffset[i].offs=i+1;
+  check(biased.ReadEcRaw(&state),"biased read succeeds");
+  for(int i=0;i<12;++i)
+   check(state.Sensors[i]==((i<8||ext)?55-i-1:0),"bias applies only to sampled slots");
+ }
+ {FANCONTROL f;f.UseTWR=true;FANCONTROL::FCSTATE state{};
+  check(!f.ReadEcRaw(&state)&&f.levelWrites==0,"unsupported TWR is rejected");}
  return failures?1:0;
 }
 """
