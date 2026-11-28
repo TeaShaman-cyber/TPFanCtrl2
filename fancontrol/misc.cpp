@@ -20,6 +20,7 @@
 #include "fancontrol.h"
 #include "sharedstate.h"
 #include <cerrno>
+#include <climits>
 #include <cstdlib>
 
 
@@ -180,17 +181,26 @@ FANCONTROL::ReadConfig(const char* configfile)
 			}
 
 			if (_strnicmp(buf, "cycle=", 6) == 0) {
-				this->Cycle = atoi(buf + 6);
+				if (!ParseBoundedConfigInt(buf + 6, 1, INT_MAX / 1000, this->Cycle)) {
+					this->Cycle = 5;
+					invalidBounds = true;
+				}
 				continue;
 			}
 
 			if (_strnicmp(buf, "IconCycle=", 10) == 0) {
-				this->IconCycle = atoi(buf + 10);
+				if (!ParseBoundedConfigInt(buf + 10, 1, 59, this->IconCycle)) {
+					this->IconCycle = 1;
+					invalidBounds = true;
+				}
 				continue;
 			}
 
 			if (_strnicmp(buf, "ReIcCycle=", 10) == 0) {
-				this->ReIcCycle = atoi(buf + 10);
+				if (!ParseBoundedConfigInt(buf + 10, 0, INT_MAX / 1000, this->ReIcCycle)) {
+					this->ReIcCycle = 0;
+					invalidBounds = true;
+				}
 				continue;
 			}
 
