@@ -14,6 +14,7 @@ def test_read_config(tmp_path):
     code = r'''
 #include <cassert>
 #include <cerrno>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -179,6 +180,25 @@ int main(int argc,char** argv){
   }
   {FANCONTROL a;load(a,"StrictEcReadObf= 1 // explanation\n");assert(a.StrictEcReadObf);}
   {FANCONTROL a;load(a,"StrictEcReadObf=0");assert(!a.StrictEcReadObf);}
+ }else if(scenario=="timer_bounds"){
+  for(const char* value:{"0","-1","abc","1oops","2147484","999999999999999999999999"}){
+   FANCONTROL a;load(a,std::string("Active=2\nCycle=1\nCycle=")+value+"\n",false);
+   assert(a.Cycle==5&&a.ActiveMode==1);
+  }
+  for(const char* value:{"-1","abc","2147484","1.5"}){
+   FANCONTROL a;load(a,std::string("Active=2\nReIcCycle=600\nReIcCycle=")+value+"\n",false);
+   assert(a.ReIcCycle==0&&a.ActiveMode==1);
+  }
+  for(const char* value:{"0","60","-1","abc","1.5"}){
+   FANCONTROL a;load(a,std::string("Active=2\nIconCycle=3\nIconCycle=")+value+"\n",false);
+   assert(a.IconCycle==1&&a.ActiveMode==1);
+  }
+  {FANCONTROL a;load(a,"Active=2\nCycle=1 // comment\nIconCycle=59\nReIcCycle=600");
+   assert(a.Cycle==1&&a.IconCycle==59&&a.ReIcCycle==600&&a.ActiveMode==2);}
+  {FANCONTROL a;load(a,"Cycle=2147483\nReIcCycle=2147483");
+   assert(a.Cycle==2147483&&a.ReIcCycle==2147483);}
+  {FANCONTROL a;load(a,"Active=0\nCycle=-1",false);
+   assert(a.ActiveMode==0&&a.Cycle==5);}
  }else if(scenario=="boundary"){
   std::string data="Active=2\n";
   for(int i=0;i<31;++i){data+="Level="+std::to_string(40+i)+" 1\n";data+="Level2="+std::to_string(45+i)+" 2\n";}
@@ -192,5 +212,5 @@ int main(int argc,char** argv){
     cpp.write_text(code)
     subprocess.run(["g++", "-std=c++17", "-I", str(root / "fancontrol"),
                     str(cpp), "-o", str(exe)], check=True)
-    for scenario in ("normal", "boundary", "labels", "ignore", "levels", "levels2", "long_line", "nul_line", "disabled_after_error", "exact_ignore", "passive", "indexed", "hotkeys", "dos_eof", "crlf", "audit_fallback", "numeric_audit"):
+    for scenario in ("normal", "boundary", "labels", "ignore", "levels", "levels2", "long_line", "nul_line", "disabled_after_error", "exact_ignore", "passive", "indexed", "hotkeys", "dos_eof", "crlf", "audit_fallback", "numeric_audit", "timer_bounds"):
         subprocess.run([str(exe), scenario], cwd=tmp_path, check=True)
