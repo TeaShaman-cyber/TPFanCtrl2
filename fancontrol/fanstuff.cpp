@@ -430,7 +430,7 @@ bool FANCONTROL::HandleData(bool joined) {
         if(exitManual || exitTemp>this->ManModeExitInternal) this->CurrentMode=2;
     }
 	// Observation runs after the existing thermal and mode decisions.
-	if (joined && ok) this->ObserveR17Floor();
+	if (joined && !this->FanCommandPending) this->ObserveR17Floor();
 
 	return ok;
 }

@@ -1809,7 +1809,7 @@ int FANCONTROL::WorkThread() {
 	// Separate signed MSR module; no EC mutex is held here.
 	// The observer is opt-in and never changes fan ownership.
 	this->CpuMsrFrame = cpu_msr::Frame{};
-	if ((this->SmartMsrShadow && this->SmartShadow.enabled()) || this->SmartLive.enabled()) {
+	if ((this->SmartMsrShadow && this->SmartShadow.enabled()) || this->SmartLive.enabled() || this->R17FloorEnabled) {
 		if (this->CpuWorkerEpoch != this->CpuPollEpoch) {
 			this->CpuMsr.close();
 			this->CpuMsrAttempted = false;
