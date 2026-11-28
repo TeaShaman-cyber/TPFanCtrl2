@@ -279,4 +279,64 @@ int main() {
         assert(mild.evaluate(sample(t,65)).kind==Kind::Hold);
     assert(mild.evaluate(sample(6000,65)).kind==Kind::Level);
     adaptive.hot_rise_ms=7000;assert(!valid_config(adaptive));
+    // A feedback-quality veto resets fall dwell rather than carrying credit.
+    Policy veto(cfg);
+    for(unsigned t=0;t<10000;t+=1000)
+        assert(veto.evaluate(sample(t,40,4)).kind==Kind::Hold);
+    assert(veto.evaluate(sample(10000,40,4),false).kind==Kind::Hold);
+    for(unsigned t=11000;t<21000;t+=1000)
+        assert(veto.evaluate(sample(t,40,4)).kind==Kind::Hold);
+    a=veto.evaluate(sample(21000,40,4));
+    assert(a.kind==Kind::Level&&a.level==3&&a.reason==Reason::FallDwell);
+    Policy firmware_wrong(cfg);
+    assert(firmware_wrong.evaluate(sample(0,85)).kind==Kind::Firmware);
+    assert(firmware_wrong.evaluate(sample(1000,60,1)).reason==Reason::FirmwareUnconfirmed);
+    assert(firmware_wrong.evaluate(sample(2000,60,128,false)).reason==Reason::FirmwareUnconfirmed);
+    for(unsigned t=3000;t<=7000;t+=1000)
+        assert(firmware_wrong.evaluate(sample(t,60,128)).kind==Kind::Hold);
+    assert(firmware_wrong.evaluate(sample(8000,60,128),false).kind==Kind::Hold);
+    for(unsigned t=9000;t<14000;t+=1000)
+        assert(firmware_wrong.evaluate(sample(t,60,128)).kind==Kind::Hold);
+    a=firmware_wrong.evaluate(sample(14000,60,128));
+    assert(a.kind==Kind::Level&&a.reason==Reason::Recovery&&a.level==3);
+    Config capped=cfg;capped.curve={{40,6000},{80,7000}};
+    Policy capped_recovery(capped);
+    for(unsigned t=0;t<5000;t+=1000)
+        assert(capped_recovery.evaluate(sample(t,60,128)).kind==Kind::Hold);
+    a=capped_recovery.evaluate(sample(5000,60,128));
+    assert(a.kind==Kind::Level&&a.level==4);
+    Policy zero_temp(cfg);
+    assert(zero_temp.evaluate(sample(0,0)).reason==Reason::InvalidInput);
+    Policy too_high(cfg);
+    assert(too_high.evaluate(sample(0,60,7)).reason==Reason::LevelOutsideCalibration);
+    Config long_stop=passive;long_stop.fall_ms=40000;
+    Policy long_dwell(long_stop);
+    for(unsigned t=0;t<40000;t+=1000)
+        assert(long_dwell.evaluate(sample(t,45,1)).kind==Kind::Hold);
+    a=long_dwell.evaluate(sample(40000,45,1));
+    assert(a.kind==Kind::Level&&a.level==0);
+    // Host-fault experimental mode: timeout, mismatched confirmation and time reversal.
+    Policy mismatch_host(cfg,4);
+    assert(mismatch_host.evaluate(sample(1000,85,1)).kind==Kind::Level);
+    assert(mismatch_host.evaluate(sample(2000,85,3)).reason==Reason::PendingMismatch);
+    Policy clock_host(cfg,4);
+    assert(clock_host.evaluate(sample(1000,85,1)).kind==Kind::Level);
+    assert(clock_host.evaluate(sample(1000,85,4)).reason==Reason::PollDiscontinuity);
+    Policy high_host(cfg,4);
+    assert(high_host.evaluate(sample(0,85,7)).kind==Kind::Hold);
+    for(unsigned t=1000;t<6000;t+=1000)
+        assert(high_host.evaluate(sample(t,60,7)).kind==Kind::Hold);
+    a=high_host.evaluate(sample(6000,60,7));
+    assert(a.kind==Kind::Level&&a.level==4&&a.reason==Reason::Recovery);
+    Policy unack_host(cfg,4);
+    assert(unack_host.evaluate(sample(0,85,4,false)).kind==Kind::Level);
+
+    Config slow_endpoint=cfg;slow_endpoint.rise_ms=6000;slow_endpoint.hot_rise_ms=1000;
+    Policy hot_transition(slow_endpoint);
+    assert(hot_transition.evaluate(sample(0,70)).kind==Kind::Hold);
+    // The 2-second interval was not observed at 84 degrees throughout.
+    assert(hot_transition.evaluate(sample(2000,84)).kind==Kind::Hold);
+    a=hot_transition.evaluate(sample(3000,84));
+    assert(a.kind==Kind::Level&&a.level==2&&a.reason==Reason::RiseDwell);
+
 }
