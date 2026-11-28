@@ -6,13 +6,14 @@ from pathlib import Path
 def test_read_config(tmp_path):
     root = Path(__file__).resolve().parents[1]
     src = (root / "fancontrol/misc.cpp").read_text(encoding="utf-8-sig")
-    start = src.index("int\nFANCONTROL::ReadConfig(")
+    start = src.index("static bool ParseBoundedConfigInt(")
     end = src.index("\n}", src.index("bool FANCONTROL::ParseIndexedSensorConfig(")) + 2
     defaults = (root / "fancontrol/fancontrol.cpp").read_text(encoding="utf-8-sig")
     a = defaults.index("void FANCONTROL::InitSmartLevels(")
     b = defaults.index("\n}", a) + 2
     code = r'''
 #include <cassert>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -163,6 +164,21 @@ int main(int argc,char** argv){
   assert(f.HK_TG_BM_Method==2&&f.HK_TG_BM==0x72);
   assert(f.HK_TG_MS_Method==3&&f.HK_TG_MS=='A');
   assert(f.HK_TG_12_Method==4&&f.HK_TG_12==0x73);
+ }else if(scenario=="numeric_audit"){
+  for(const char* value:{"","abc","0oops","1.5","0x1","31","-2","9999999999999999999999","30 trailing","+"}){
+   FANCONTROL a;load(a,std::string("Active=2\nEcTelemetryWaitMs=30\nEcTelemetryWaitMs=")+value+"\n");
+   assert(a.EcTelemetryWaitMs==-1&&a.ActiveMode==2);
+  }
+  for(int value=-1;value<=30;++value){
+   FANCONTROL a;load(a,"EcTelemetryWaitMs= "+std::to_string(value)+" // explanation\n");
+   assert(a.EcTelemetryWaitMs==value);
+  }
+  for(const char* value:{"","garbage","-1","2","1garbage","9999999999999999999999999"}){
+   FANCONTROL a;load(a,std::string("StrictEcReadObf=1\nStrictEcReadObf=")+value+"\n");
+   assert(!a.StrictEcReadObf);
+  }
+  {FANCONTROL a;load(a,"StrictEcReadObf= 1 // explanation\n");assert(a.StrictEcReadObf);}
+  {FANCONTROL a;load(a,"StrictEcReadObf=0");assert(!a.StrictEcReadObf);}
  }else if(scenario=="boundary"){
   std::string data="Active=2\n";
   for(int i=0;i<31;++i){data+="Level="+std::to_string(40+i)+" 1\n";data+="Level2="+std::to_string(45+i)+" 2\n";}
@@ -176,5 +192,5 @@ int main(int argc,char** argv){
     cpp.write_text(code)
     subprocess.run(["g++", "-std=c++17", "-I", str(root / "fancontrol"),
                     str(cpp), "-o", str(exe)], check=True)
-    for scenario in ("normal", "boundary", "labels", "ignore", "levels", "levels2", "long_line", "nul_line", "disabled_after_error", "exact_ignore", "passive", "indexed", "hotkeys", "dos_eof", "crlf", "audit_fallback"):
+    for scenario in ("normal", "boundary", "labels", "ignore", "levels", "levels2", "long_line", "nul_line", "disabled_after_error", "exact_ignore", "passive", "indexed", "hotkeys", "dos_eof", "crlf", "audit_fallback", "numeric_audit"):
         subprocess.run([str(exe), scenario], cwd=tmp_path, check=True)
