@@ -71,7 +71,7 @@ FANCONTROL::ReadConfig(const char* configfile)
 	// read from file
 	//
 	FILE* f;
-	errno_t errf = fopen_s(&f, configfile, "r");
+	errno_t errf = fopen_s(&f, configfile, "rb");
 	if (!errf) {
 		for (;;) {
 			// Read a whole physical line, even on invalid input. Never parse
@@ -81,10 +81,19 @@ FANCONTROL::ReadConfig(const char* configfile)
 			bool invalidLine = false;
 			int ch;
 			while ((ch = fgetc(f)) != EOF && ch != '\n') {
-				if (ch == 0 || length == sizeof(buf) - 1)
+				// Match Windows text-mode CRLF normalization without
+				// treating a physical DOS EOF byte as the end of input.
+				if (ch == '\r') {
+					const int next = fgetc(f);
+					if (next == '\n') { ch = next; break; }
+					if (next != EOF && ungetc(next, f) == EOF)
+						invalidLine = true;
+				}
+				if (ch == 0 || ch == 0x1a || length == sizeof(buf) - 1) {
 					invalidLine = true;
-				else if (!invalidLine)
-					buf[length++] = static_cast<char>(ch);
+					continue;
+				}
+				if (!invalidLine) buf[length++] = static_cast<char>(ch);
 			}
 			if (ch == EOF && length == 0 && !invalidLine) break;
 			if (invalidLine) {
@@ -642,6 +651,7 @@ FANCONTROL::ReadConfig(const char* configfile)
 			this->R17FloorEnabled = false;
 			this->SmartMsrShadow = false;
 			this->NvmeMonitorEnabled = false;
+			this->EcTelemetryWaitMs = -1;
 			this->Trace("Invalid configuration bounds or file read; default levels, BIOS startup when active");
 		}
 
