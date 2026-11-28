@@ -265,6 +265,7 @@ protected:
 	bool SampleMatch(FCSTATE* smp1, FCSTATE* smp2);
 
 	bool ReadEcStatus(FCSTATE* pfcstate);
+    void PublishEcPairAudit(const FCSTATE&, const FCSTATE&, const int*, const int*, const int*, int, unsigned long long, unsigned long long);
 
 	bool ReadEcRaw(FCSTATE* pfcstate);
 	bool SelectFan(char fan);
