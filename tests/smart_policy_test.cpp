@@ -331,4 +331,12 @@ int main() {
     Policy unack_host(cfg,4);
     assert(unack_host.evaluate(sample(0,85,4,false)).kind==Kind::Level);
 
+    Config slow_endpoint=cfg;slow_endpoint.rise_ms=6000;slow_endpoint.hot_rise_ms=1000;
+    Policy hot_transition(slow_endpoint);
+    assert(hot_transition.evaluate(sample(0,70)).kind==Kind::Hold);
+    // The 2-second interval was not observed at 84 degrees throughout.
+    assert(hot_transition.evaluate(sample(2000,84)).kind==Kind::Hold);
+    a=hot_transition.evaluate(sample(3000,84));
+    assert(a.kind==Kind::Level&&a.level==2&&a.reason==Reason::RiseDwell);
+
 }
