@@ -16,5 +16,5 @@ for arg in args:
             shutil.copyfile(src, dest/(src.name+'.source'))
 
 script='#!/bin/bash\n'+shlex.quote(str(real))+' "$@"\nrc=$?\n'
-script+='found=0\nfor f in '+shlex.quote(str(out.parent))+'/*.gcno; do [ -f "$f" ] || continue; found=1; [ -f "${f%.gcno}.gcda" ] || exit 98; (cd '+shlex.quote(str(dest))+' && gcov -j -b -c "$f" >>gcov.log 2>&1) || exit 99; done\n[ "$found" = 1 ] || exit 97\nexit "$rc"\n'
+script+='found=0\nfor f in '+shlex.quote(str(out.parent))+'/*.gcno; do [ -f "$f" ] || continue; found=1; [ -f "${f%.gcno}.gcda" ] || exit 98; (cd '+shlex.quote(str(dest))+' && /usr/bin/gcov -j -b -c "$f" >>gcov.log 2>&1) || exit 99; done\n[ "$found" = 1 ] || exit 97\nexit "$rc"\n'
 out.write_text(script);out.chmod(0o755)
