@@ -117,6 +117,9 @@ protected:
 	bool StrictEcReadObf = false;
 	// -1: disabled, 0: observe, 1..30: bounded wait per telemetry byte.
 	int EcTelemetryWaitMs = -1;
+	bool R17FloorEnabled=false, R17FloorInhibited=false;
+	unsigned long long LastR17Floor=0;
+	void ObserveR17Floor();
 	int EcAuditWaitMs = -1;
 	int EcReadReady[3] = {-1,-1,-1};
 	int EcExtraReady[12]{};

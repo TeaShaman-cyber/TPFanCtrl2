@@ -417,6 +417,7 @@ bool FANCONTROL::HandleData(bool joined) {
 	}
 
 	if (joined) this->LogJointPoll(true, jointNow, jointMode, jointLevel, jointAck, jointMax, ok != 0);
+	if (joined && ok) this->ObserveR17Floor();
 	this->PreviousMode = this->CurrentMode;
 
 	if (this->CurrentMode == 3) {

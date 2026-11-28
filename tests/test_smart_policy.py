@@ -627,3 +627,12 @@ def test_qualified_thermal_input(tmp_path):
                     "-I", str(root / "fancontrol"), str(root / "tests/qualified_thermal_test.cpp"),
                     "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+
+
+def test_r17_floor_transaction(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    exe = tmp_path / "r17-floor"
+    subprocess.run(["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                    "-I", str(root / "fancontrol"), str(root / "tests/r17_floor_test.cpp"),
+                    "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)

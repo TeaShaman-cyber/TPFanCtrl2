@@ -54,6 +54,8 @@ FANCONTROL::ReadConfig(const char* configfile)
 	bool msrShadowSeen = false;
 	this->NvmeMonitorEnabled = false;
 	bool nvmeSeen = false;
+	this->R17FloorEnabled=false;
+	bool r17Seen=false;
 
 	this->LidSmartLevel = 0;
 
@@ -77,6 +79,13 @@ FANCONTROL::ReadConfig(const char* configfile)
 
 			if (buf[0] == '/' || buf[0] == '#' || buf[0] == ';')
 				continue;
+
+			if (_strnicmp(buf, "R17FloorMonitor=", 16) == 0) {
+				const char* value=buf+16;
+				this->R17FloorEnabled=!r17Seen && value[0]=='1' && value[1+strspn(value+1," \t\r\n")]==0;
+				r17Seen=true;
+				continue;
+			}
 
 			if (_strnicmp(buf, "NvmeMonitor=", 12) == 0) {
 				const char* value = buf + 12;
