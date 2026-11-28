@@ -20,6 +20,7 @@
 #include "tools.h"
 #include "portaccess.h"
 #include "sharedstate.h"
+#include "tach_display.h"
 
 extern bool g_clientMode;
 
@@ -30,6 +31,25 @@ constexpr auto TP_ECOFFSET_TEMP1	  = (char)0xC0;	 // 4 temp sensor bytes from he
 constexpr auto TP_ECOFFSET_FAN_SWITCH = (char)0x31;
 constexpr auto TP_ECVALUE_SELFAN1	  = (char)0x0000;
 constexpr auto TP_ECVALUE_SELFAN2	  = (char)0x0001;
+
+// Display-only helpers, called on the dialog thread.
+bool FANCONTROL::QualifiedTachDisplayEnabled() const {
+    return this->SingleFan && !this->UseTWR && (g_clientMode || this->EcTelemetryWaitMs >= 0);
+}
+
+void FANCONTROL::RefreshTachDisplay() {
+    if (!this->QualifiedTachDisplayEnabled()) return;
+    char text[64];
+    tach_display::format(text,sizeof(text),tach_display::render(
+        SharedState_ReadQualifiedTach(),GetTickCount64(),this->TachDisplayCutoff));
+    ::SetDlgItemText(this->hwndDialog,8102,text);
+}
+
+void FANCONTROL::InvalidateTachDisplay() {
+    this->TachDisplayCutoff = GetTickCount64();
+    if (!g_clientMode) SharedState_PublishQualifiedTach(0);
+    this->RefreshTachDisplay();
+}
 
 //-------------------------------------------------------------------------
 //  switch fan according to settings
@@ -177,7 +197,10 @@ bool FANCONTROL::HandleData(bool joined) {
 	else
 		sprintf_s(obuf2, sizeof(obuf2), "%d/%d RPM", this->fan1speed, this->fan2speed);
 
-	::SetDlgItemText(this->hwndDialog, 8102, obuf2);
+	if (this->QualifiedTachDisplayEnabled())
+		this->RefreshTachDisplay();
+	else
+		::SetDlgItemText(this->hwndDialog, 8102, obuf2);
 
 	// display temperature list
 	if (Fahrenheit)
@@ -888,7 +911,11 @@ void FANCONTROL::LogJointPoll(bool poll_ok, uint64_t now, int mode, int level, b
 }
 
 void FANCONTROL::ObserveEcTachQuality(bool poll_ok) {
-    if (!this->EcTachReport) return;
+    if (!this->EcTachReport) {
+        SharedState_PublishQualifiedTach(tach_display::update(
+            SharedState_ReadQualifiedTach(),{-1,-1,'-',ec_tach::Quality::Unknown},0));
+        return;
+    }
     this->EcTachReport = false;
     const auto now = GetTickCount64();
     const auto& f = this->EcTachFrame;
@@ -897,6 +924,7 @@ void FANCONTROL::ObserveEcTachQuality(bool poll_ok) {
     const bool ordered = this->SmartPoll.ordered(0, now) &&
         this->SmartPoll.worker <= f.begin && f.end <= this->SmartPoll.ec_done;
     const auto q = ec_tach::assess(f, now, epoch, poll_ok && ordered, 2000);
+    SharedState_PublishQualifiedTach(tach_display::update(SharedState_ReadQualifiedTach(),q,f.begin));
     char msg[160];
     // EcPair prefix keeps this in the existing diagnostic archive allowlist.
     sprintf_s(msg, sizeof(msg),
