@@ -37,7 +37,7 @@ constexpr auto TP_ECVALUE_SELFAN2	  = (char)0x0001;
 void FANCONTROL::ComputeLegacyTemperature() {
 	int i, maxtemp, imaxtemp;
 	// build a list of sensors to ignore, separated by "|", e.g. "|XC1|BAT|CPU|"
-	char what[16], list[128];
+	char what[16], list[sizeof(IgnoreSensors) + 2];
 	sprintf_s(list, sizeof(list), "|%s|", this->IgnoreSensors);
 	for (i = 0; list[i] != '\0'; i++) {
 		if (list[i] == ',')
@@ -438,7 +438,7 @@ void FANCONTROL::QualifyThermalInput(bool joined) {
     QualifiedThermalActive=SmartLive.enabled() && SingleFan && !UseTWR && EcTelemetryWaitMs>=0;
     for(int i=0;i<12;++i) if(SensorOffset[i].offs!=0) QualifiedThermalActive=false;
     if(!QualifiedThermalActive) {EcHeat.reset();return;}
-    char list[128], what[16];
+    char list[sizeof(IgnoreSensors) + 2], what[16];
     sprintf_s(list,sizeof(list),"|%s|",IgnoreSensors);
     for(char* p=list;*p;++p) if(*p==',') *p='|';
     unsigned mask=0;

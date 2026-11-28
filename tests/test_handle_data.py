@@ -97,6 +97,11 @@ int main(){
     // Raw display keeps the highest eligible sensor and rejects sentinel values.
     {FANCONTROL f;strcpy(f.IgnoreSensors,"BAT");f.State.Sensors[1]=96;f.State.Sensors[2]=128;
      f.State.Sensors[3]=66;f.HandleData(false);assert(f.MaxTemp==66&&f.iMaxTemp==3&&f.observe==0);}
+
+    // The parser permits 255 characters; both delimiters and NUL need space.
+    {FANCONTROL f;std::string names=std::string(251,'z')+",BAT";
+     strcpy(f.IgnoreSensors,names.c_str());f.State.Sensors[1]=96;
+     f.HandleData(false);assert(f.MaxTemp==65);}
     // Known repeated jump endpoints: do not count a quarantined slot as maximum.
     {FANCONTROL f;f.ErraticSensorGuard=1;f.State.Sensors[0]=60;
      for(int i=0;i<4;++i){f.State.Sensors[1]=i%2?96:60;f.HandleData(false);}
