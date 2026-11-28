@@ -6,8 +6,8 @@ from pathlib import Path
 def test_handle_data(tmp_path):
     root = Path(__file__).resolve().parents[1]
     src = (root / "fancontrol/fanstuff.cpp").read_text(encoding="utf-8-sig")
-    start = src.index("bool FANCONTROL::HandleData(")
-    end = src.index("\n}", start) + 2
+    start = src.index("void FANCONTROL::ComputeLegacyTemperature(")
+    end = src.index("\n}", src.index("bool FANCONTROL::HandleData(")) + 2
     code = r'''
 #include <cassert>
 #include <cstdarg>
@@ -65,6 +65,8 @@ struct FANCONTROL{
     int legacy=0,live=0,qualify=0,joint=0,observe=0,smartSwitch=0;
     int loggedMode=0,loggedLevel=0,loggedMax=0;bool loggedAck=false,loggedOK=false;
     FANCONTROL(){for(int i=0;i<12;++i){State.SensorName[i]=i==0?"CPU":i==1?"BAT":"A";State.SensorAddr[i]=0x78+i;}State.Sensors[0]=65;}
+    void ComputeLegacyTemperature();
+    void UpdateLegacyDisplay();
     bool HandleData(bool);
     void Trace(const char*){}
     int CurrentModeFromDialog(){return CurrentMode;}

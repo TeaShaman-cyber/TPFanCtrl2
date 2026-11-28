@@ -34,20 +34,8 @@ constexpr auto TP_ECVALUE_SELFAN2	  = (char)0x0001;
 //-------------------------------------------------------------------------
 //  switch fan according to settings
 //-------------------------------------------------------------------------
-bool FANCONTROL::HandleData(bool joined) {
-	char obuf[256] = "",
-		 obuf2[128] = "",
-		 templist[256] = "",
-		 templist2[512],
-		 manlevel[16] = "",
-		 title2[128] = "";
+void FANCONTROL::ComputeLegacyTemperature() {
 	int i, maxtemp, imaxtemp;
-	bool ok = 0;
-
-	//
-	// determine highest temp.
-	//
-
 	// build a list of sensors to ignore, separated by "|", e.g. "|XC1|BAT|CPU|"
 	char what[16], list[128];
 	sprintf_s(list, sizeof(list), "|%s|", this->IgnoreSensors);
@@ -118,10 +106,11 @@ bool FANCONTROL::HandleData(bool joined) {
 	this->MaxTemp = maxtemp;
 	this->iMaxTemp = imaxtemp;
 
-	//
-	// update dialog elements
-	//
+}
 
+void FANCONTROL::UpdateLegacyDisplay() {
+	char obuf2[128] = "", templist[256] = "", templist2[512], title2[128] = "";
+	int i;
 	// title string (for minimized window)
 	if (Fahrenheit)
 		sprintf_s(title2, sizeof(title2), "%d° F", this->MaxTemp * 9 / 5 + 32);
@@ -274,9 +263,15 @@ bool FANCONTROL::HandleData(bool joined) {
 
 	::SetDlgItemText(this->hwndDialog, 8112, this->CurrentStatus);
 
-	//
-	// handle fan control according to mode
-	//
+}
+
+bool FANCONTROL::HandleData(bool joined) {
+	char obuf[256] = "", manlevel[16] = "";
+	int i;
+	bool ok = 0;
+
+	this->ComputeLegacyTemperature();
+	this->UpdateLegacyDisplay();
 
 	// everything below writes the fan register, which a client never does
 	this->ShowAllFromDialog();

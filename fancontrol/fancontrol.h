@@ -269,6 +269,8 @@ protected:
 	bool ReadEcRaw(FCSTATE* pfcstate);
 	bool SelectFan(char fan);
 
+	void ComputeLegacyTemperature();
+	void UpdateLegacyDisplay();
 	bool HandleData(bool joined);
 
 	smart_policy::Shadow SmartShadow;
