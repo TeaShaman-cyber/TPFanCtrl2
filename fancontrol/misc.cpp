@@ -19,11 +19,28 @@
 #include "tools.h"
 #include "fancontrol.h"
 #include "sharedstate.h"
+#include <cerrno>
+#include <cstdlib>
 
 
 //-------------------------------------------------------------------------
 //  read config file
 //-------------------------------------------------------------------------
+// Parse only a complete decimal token and an optional legacy // comment.
+// Keep invalid values separate from zero, which explicitly enables EC audit.
+static bool ParseBoundedConfigInt(const char* value, int minimum, int maximum, int& result) {
+	errno = 0;
+	char* end = nullptr;
+	const long parsed = std::strtol(value, &end, 10);
+	if (end == value || errno == ERANGE || parsed < minimum || parsed > maximum)
+		return false;
+	end += strspn(end, " \t\r\n");
+	if (*end != 0 && strncmp(end, "//", 2) != 0)
+		return false;
+	result = static_cast<int>(parsed);
+	return true;
+}
+
 int
 FANCONTROL::ReadConfig(const char* configfile)
 {
@@ -313,13 +330,14 @@ FANCONTROL::ReadConfig(const char* configfile)
 			}
 
 			if (_strnicmp(buf, "StrictEcReadObf=", 16) == 0) {
-				this->StrictEcReadObf = atoi(buf + 16) != 0;
+				int n = 0;
+				this->StrictEcReadObf = ParseBoundedConfigInt(buf+16, 0, 1, n) && n == 1;
 				continue;
 			}
 
 			if (_strnicmp(buf, "EcTelemetryWaitMs=", 18) == 0) {
-				const int n = atoi(buf + 18);
-				this->EcTelemetryWaitMs = n >= 0 && n <= 30 ? n : -1;
+				int n = -1;
+				this->EcTelemetryWaitMs = ParseBoundedConfigInt(buf+18, -1, 30, n) ? n : -1;
 				continue;
 			}
 
