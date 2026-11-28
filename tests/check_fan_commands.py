@@ -36,7 +36,8 @@ constexpr char TP_ECOFFSET_FAN_SWITCH=0x31,TP_ECOFFSET_FAN=0x2f,TP_ECVALUE_SELFA
 constexpr int TRUE=1,FALSE=0;
 constexpr char TP_ECOFFSET_FANSPEED=0x84,TP_ECOFFSET_TEMP0=0x78,TP_ECOFFSET_TEMP1=0xc0;
 bool g_clientMode=false;
-bool PortAccess_AllowsPort(int){return false;}
+bool fakeTwrAllowed=false;
+bool PortAccess_AllowsPort(int){return fakeTwrAllowed;}
 char PortAccess_ReadByte(int){return 0;}
 void PortAccess_WriteByte(int,char){}
 class FANCONTROL{
@@ -159,6 +160,11 @@ int main(){
  }
  {FANCONTROL f;f.UseTWR=true;FANCONTROL::FCSTATE state{};
   check(!f.ReadEcRaw(&state)&&f.levelWrites==0,"unsupported TWR is rejected");}
+
+ {FANCONTROL f;f.UseTWR=true;FANCONTROL::FCSTATE state{};
+  fakeTwrAllowed=true; // fake status stays zero: command never acknowledged
+  check(!f.ReadEcRaw(&state)&&f.levelWrites==0,"TWR retry exhaustion rejects sample");
+  fakeTwrAllowed=false;}
  return failures?1:0;
 }
 """
