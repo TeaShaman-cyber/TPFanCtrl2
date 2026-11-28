@@ -17,6 +17,7 @@ def test_handle_data(tmp_path):
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <map>
 #include "cpu_msr.h"
 #define __min std::min
 #define __max std::max
@@ -28,7 +29,8 @@ void strcpy_s(char* b,size_t n,const char* s){assert(strlen(s)<n);strcpy(b,s);}
 void strcat_s(char* b,size_t n,const char* s){assert(strlen(b)+strlen(s)<n);strcat(b,s);}
 size_t strlen_s(const char* b,size_t n){return strnlen(b,n);}
 std::string manual="1";
-void SetDlgItemText(int,int id,const char* s){if(id==8310)manual=s;}
+std::map<int,std::string> labels;
+void SetDlgItemText(int,int id,const char* s){labels[id]=s;if(id==8310)manual=s;}
 void GetDlgItemText(int,int,char* s,size_t n){strcpy_s(s,n,manual.c_str());}
 int GetDlgItem(int,int id){return id;}
 void GetWindowTextA(int id,char* s,size_t n){GetDlgItemText(0,id,s,n);}
@@ -62,7 +64,7 @@ struct FANCONTROL{
     std::vector<int> writes;
     std::vector<std::string> order;
     bool setOK=true,spun=true;
-    int legacy=0,live=0,qualify=0,joint=0,observe=0,smartSwitch=0;
+    int legacy=0,live=0,qualify=0,joint=0,observe=0,smartSwitch=0,displayUpdates=0;
     int loggedMode=0,loggedLevel=0,loggedMax=0;bool loggedAck=false,loggedOK=false;
     FANCONTROL(){for(int i=0;i<12;++i){State.SensorName[i]=i==0?"CPU":i==1?"BAT":"A";State.SensorAddr[i]=0x78+i;}State.Sensors[0]=65;}
     void ComputeLegacyTemperature();
@@ -70,7 +72,7 @@ struct FANCONTROL{
     bool HandleData(bool);
     void Trace(const char*){}
     int CurrentModeFromDialog(){return CurrentMode;}
-    void UpdateTempDisplay(){}
+    void UpdateTempDisplay(){++displayUpdates;}
     void ShowAllFromDialog(){}
     void SwitchSmartLevel(int s){IndSmartLevel=s;++smartSwitch;}
     void ModeToDialog(int m){CurrentMode=m;}
@@ -103,6 +105,23 @@ int main(){
      f.SensorOffset[0].hystMin=60;f.SensorOffset[0].hystMax=70;f.HandleData(false);assert(f.MaxTemp==65);}
     {FANCONTROL f;f.fan1speed=2500;f.State.Fan1SpeedHi=0xff;f.State.Fan1SpeedLo=0xff;
      f.HandleData(false);assert(f.fan1speed==2500);}
+
+    // Display-only behavior stays identical through extraction, including invalid slots.
+    {FANCONTROL f;manual="1";labels.clear();f.SlimDialog=1;f.StayOnTop=1;f.Fahrenheit=1;f.ShowAll=1;
+     f.State.Sensors[1]=128;f.HandleData(false);
+     assert(labels[8103]=="149° F"&&labels[8102]=="2516 RPM");
+     assert(labels[8101].find("1 CPU 149° F\r\n")!=std::string::npos);
+     assert(labels[8101].find("2 BAT n/a\r\n")!=std::string::npos);
+     assert(f.displayUpdates==0&&f.icontemp==65);}
+    {FANCONTROL f;manual="1";labels.clear();f.SlimDialog=1;f.SingleFan=false;f.ShowAll=1;
+     f.State.FanCtrl=128;f.State.Fan2Ctrl=128;f.State.Sensors[1]=0;
+     f.HandleData(false);
+     assert(labels[8103]=="65° C"&&labels[8102]=="2516/2516 RPM");
+     assert(labels[8101].find("1 CPU 65° C (0x78)")!=std::string::npos);
+     assert(labels[8101].find("2 BAT n/a (0x79)")!=std::string::npos);}
+    {FANCONTROL f;manual="1";labels.clear();f.HandleData(false);
+     assert(f.displayUpdates==1&&labels[8101].empty()&&labels[8103]=="65° C");
+     assert(std::string(f.CurrentStatus).find("Switch: 65° C")!=std::string::npos);}
     // Preserve existing mode authority: handback only when needed.
     {FANCONTROL f;f.CurrentMode=1;f.HandleData(true);
      assert(f.writes==std::vector<int>{128}&&f.joint==1&&f.loggedLevel==1&&f.loggedMode==1);
