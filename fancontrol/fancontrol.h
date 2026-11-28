@@ -356,6 +356,8 @@ protected:
 	// misc.cpp
 
 	int ReadConfig(const char* filename);
+	bool ParseLegacyHotkey(const char (&buf)[1024]);
+	bool ParseIndexedSensorConfig(const char* buf);
 
 	void Tracecsv(const char* textcsv);
 
