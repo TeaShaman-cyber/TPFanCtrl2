@@ -12,6 +12,7 @@
 #include "smart_live.h"
 using LONG=int32_t;
 using ULONG=unsigned long;
+using DWORD=unsigned long;
 using BOOL=int;
 using WPARAM=uintptr_t;
 #include "sharedstate.h"
@@ -24,12 +25,16 @@ inline void strcat_s(char* d,size_t n,const char* s){assert(strlen(d)+strlen(s)<
 inline size_t strlen_s(const char* s,size_t n){return strnlen(s,n);}
 #define __min std::min
 #define __max std::max
-constexpr unsigned WM__DISMISSDLG=1029, IDCANCEL=2;
+constexpr unsigned WM__DISMISSDLG=1029, WM__GETDATA=1028, IDCANCEL=2;
 constexpr unsigned INFINITE=0xffffffff, WAIT_OBJECT_0=0, WM_ENDSESSION=22, WM_COMMAND=273;
 bool g_clientMode=false;
 uint64_t tick=2000,published=0;
 unsigned wait_result=WAIT_OBJECT_0;
-int closes=0, stale_calls=0, end_sessions=0, close_posts=0;
+constexpr unsigned WAIT_TIMEOUT=258;
+DWORD worker_exit=1;
+bool exit_query_ok=true;
+unsigned last_wait_ms=0;
+int closes=0, stale_calls=0, end_sessions=0, close_posts=0, poll_posts=0;
 std::string manual="1";
 std::map<int,std::string> fields;
 FCSHARED shared{};
@@ -44,11 +49,12 @@ void SharedState_PublishTach(unsigned char,unsigned char,unsigned char,unsigned 
 void InterlockedIncrement(volatile LONG* p){*p=*p+1;}
 uint64_t GetTickCount64(){return tick;}
 uint32_t GetTickCount(){return static_cast<uint32_t>(tick);}
-unsigned WaitForSingleObject(int,unsigned){return wait_result;}
+unsigned WaitForSingleObject(int,unsigned ms){last_wait_ms=ms;return wait_result;}
+BOOL GetExitCodeThread(int,DWORD* result){*result=worker_exit;return exit_query_ok;}
 BOOL CloseHandle(int h){assert(h!=0);++closes;return 1;}
 void KillTimer(int,int){}
 void Sleep(unsigned ms){tick+=ms;}
-void PostMessage(int,unsigned msg,int,int){if(msg==WM_COMMAND)++close_posts;}
+void PostMessage(int,unsigned msg,int,int){if(msg==WM_COMMAND)++close_posts;if(msg==WM__GETDATA)++poll_posts;}
 void SendMessage(int,unsigned msg,int,int){if(msg==WM_ENDSESSION)++end_sessions;}
 void SetDlgItemText(int,int id,const char* s){fields[id]=s;if(id==8310)manual=s;}
 int GetDlgItem(int,int id){return id;}
@@ -122,6 +128,10 @@ struct FANCONTROL {
     bool RunManualDialogControl(bool);
     void CompleteSuccessfulPoll();
     void HandleFailedPoll(bool);
+    int Log2csv=0,csv_calls=0,ipc_pulls=0;
+    void PullSharedState(){++ipc_pulls;}
+    void Tracecsv(const char*){++csv_calls;}
+    void PollTimerTick();
     ULONG OnNewData(WPARAM);
     bool TryClose();
     void ObserveEcTachQuality(bool);
@@ -131,6 +141,7 @@ struct FANCONTROL {
 };
 inline void reset_fixture(){
     g_clientMode=false;tick=2000;published=0;engine_tach_mode=1;wait_result=WAIT_OBJECT_0;
-    closes=stale_calls=end_sessions=close_posts=0;
+    worker_exit=1;exit_query_ok=true;last_wait_ms=0;
+    closes=stale_calls=end_sessions=close_posts=poll_posts=0;
     manual="1";fields.clear();shared=FCSHARED{};shared.cmdSmart=-1;have_shared=true;
 }

@@ -888,17 +888,8 @@ ULONG FANCONTROL::OnTimer(WPARAM timerId) {
 
 	switch (timerId) {
 	case 1: // update fan state
-	{
-		// WM__GETDATA starts an EC read, so a client draws the published state instead
-		if (g_clientMode)
-			this->PullSharedState();
-		else
-			::PostMessage(this->hwndDialog, WM__GETDATA, 0, 0);
-
-		if (this->Log2csv == 1)
-			this->Tracecsv(this->CurrentStatuscsv);
+		this->PollTimerTick();
 		break;
-	}
 
 	case 2: { // update window title
 		this->RefreshTachDisplay();
@@ -1351,10 +1342,27 @@ ULONG FANCONTROL::OnEndSession() {
 //-------------------------------------------------------------------------
 //  WM__NEWDATA handler
 //-------------------------------------------------------------------------
+void FANCONTROL::PollTimerTick() {
+	// A client draws IPC state. An engine reaps an owned worker before
+	// scheduling another poll, even if WM__NEWDATA was lost.
+	if (g_clientMode)
+		this->PullSharedState();
+	else if (this->hThread)
+		this->OnNewData(0);
+	else
+		::PostMessage(this->hwndDialog, WM__GETDATA, 0, 0);
+
+	if (this->Log2csv == 1)
+		this->Tracecsv(this->CurrentStatuscsv);
+}
+
 ULONG FANCONTROL::OnNewData(WPARAM mp1) {
 	bool joined = false;
+	ULONG ok = mp1; // Client IPC payload; engine notifications are wake hints only.
 	if (this->hThread) {
-		joined = ::WaitForSingleObject(this->hThread, INFINITE) == WAIT_OBJECT_0;
+		const DWORD wait = ::WaitForSingleObject(this->hThread, 0);
+		if (wait == WAIT_TIMEOUT) return 0;
+		joined = wait == WAIT_OBJECT_0;
 		if (!joined) {
 			// The worker may still own State. Do not consume it or start another poll.
 			this->Trace("Worker wait failed; retaining handle and rejecting completion");
@@ -1362,6 +1370,12 @@ ULONG FANCONTROL::OnNewData(WPARAM mp1) {
 			this->RefreshTachDisplay();
 			return 0;
 		}
+		DWORD result = 0;
+		if (!::GetExitCodeThread(this->hThread, &result)) {
+			this->Trace("Worker exit status unavailable; treating poll as failed");
+			result = 0;
+		}
+		ok = result == 1;
 		::CloseHandle(this->hThread);
 		this->hThread = 0;
 		this->SmartPoll.handler = GetTickCount64();
@@ -1372,7 +1386,6 @@ ULONG FANCONTROL::OnNewData(WPARAM mp1) {
 	}
 
 	this->DrainTrace();
-	ULONG ok = mp1;  // equivalent of "ok = this->ReadEcStatus(&this->State);" via thread
 	if (joined && !g_clientMode) this->ObserveEcTempGate(ok != 0);
 	if (joined && !g_clientMode) this->ObserveEcTachQuality(ok != 0);
 	else if (!g_clientMode && !ok) SharedState_PublishQualifiedTach(tach_display::update(
@@ -1864,9 +1877,9 @@ int FANCONTROL::WorkThread() {
 	}
 
 	this->SmartPoll.done = GetTickCount64();
-	::PostMessage(this->hwndDialog, WM__NEWDATA, ok, 0);
+	::PostMessage(this->hwndDialog, WM__NEWDATA, 0, 0);
 
-	return 0;
+	return ok ? 1 : 0;
 }
 
 // The texticons will be shown depending on variables
