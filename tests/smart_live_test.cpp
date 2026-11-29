@@ -83,6 +83,30 @@ int main(){
     fa=sustained.evaluate(5000,ff,70,0,true,true,true);
     assert(fa.kind==Kind::Level && fa.level==1 && fa.reason==Reason::RiseDwell);
 
+    // Live 2026-11-30 shape: once upward demand has started, brief samples
+    // inside the hysteresis deadband must not erase all rise credit. This is
+    // distinct from a true cool reversal such as the one-poll spike test above.
+    Live noisy_rise;
+    assert(noisy_rise.configure(fanless_cfg));
+    ff.valid=true; ff.time_ms=1000; ff.package=71; ff.hottest=71;
+    assert(noisy_rise.evaluate(1000,ff,70,0,true,true,true).kind==Kind::Hold);
+    const int noisy_temps[] = {79,79,77,77,80,77,82,83,78,84};
+    Action noisy_action{Kind::Hold,-1};
+    int noisy_request_temp=0;
+    uint64_t noisy_time=2000;
+    for (int temp : noisy_temps) {
+        ff.time_ms=noisy_time; ff.package=temp; ff.hottest=temp;
+        noisy_action=noisy_rise.evaluate(noisy_time,ff,70,0,true,true,true);
+        if (noisy_action.kind==Kind::Level) {
+            noisy_request_temp=temp;
+            break;
+        }
+        noisy_time+=1000;
+    }
+    assert(noisy_action.kind==Kind::Level);
+    assert(noisy_action.level==1 && noisy_action.reason==Reason::RiseDwell);
+    assert(noisy_request_temp==82);
+
     // A genuinely late observation while stopped remains conservative.
     Live late_stop;
     assert(late_stop.configure(fanless_cfg));
