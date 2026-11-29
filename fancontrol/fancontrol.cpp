@@ -18,6 +18,7 @@
 #include "fancontrol.h"
 #include "taskbartexticon.h"
 #include "sharedstate.h"
+#include "tach_display.h"
 #include "portaccess.h"
 #include <vector>
 #include <string>
@@ -127,6 +128,7 @@ FANCONTROL::FANCONTROL(HINSTANCE hinstapp)
 	InitSensorNames();
 	InitSmartLevels();
 	this->ReadConfig("TPFanControl.ini");
+	if (!g_clientMode) SharedState_SetQualifiedTachEnabled(this->QualifiedTachDisplayEnabled());
 	InitDialogWindow();
 	HandleStartupDelay();
 	SubscribePowerEvents();
@@ -772,6 +774,7 @@ ULONG FANCONTROL::DlgProc(HWND hwnd, ULONG msg, WPARAM mp1, LPARAM mp2) {
 	case WM__S0EXIT:
 		this->NvmeMonitor.invalidate();
 		++this->CpuEpoch;
+		this->InvalidateTachDisplay();
 		this->SmartShadow.reset();
 		this->SmartLive.reset();
 		this->isModernS0State = false;
@@ -887,6 +890,7 @@ ULONG FANCONTROL::OnTimer(WPARAM timerId) {
 	}
 
 	case 2: { // update window title
+		this->RefreshTachDisplay();
 		if (this->CurrentMode == 3 && this->MaxTemp > this->ManModeExitInternal) {
 			this->ModeToDialog(2);
 			::PostMessage(this->hwndDialog, WM__GETDATA, 0, 0);
@@ -1250,6 +1254,7 @@ ULONG FANCONTROL::OnPowerBroadcast(WPARAM mp1, LPARAM mp2) {
 	if (mp1 == PBT_APMSUSPEND || mp1 == PBT_APMRESUMEAUTOMATIC) {
 		this->NvmeMonitor.invalidate();
 		++this->CpuEpoch;
+		this->InvalidateTachDisplay();
 		this->SmartShadow.reset();
 		this->SmartLive.reset();
 	}
@@ -1355,6 +1360,9 @@ ULONG FANCONTROL::OnNewData(WPARAM mp1) {
 	ULONG ok = mp1;  // equivalent of "ok = this->ReadEcStatus(&this->State);" via thread
 	if (joined && !g_clientMode) this->ObserveEcTempGate(ok != 0);
 	if (joined && !g_clientMode) this->ObserveEcTachQuality(ok != 0);
+	else if (!g_clientMode && !ok) SharedState_PublishQualifiedTach(tach_display::update(
+		SharedState_ReadQualifiedTach(),{-1,-1,'-',ec_tach::Quality::Unknown},0));
+	if (!ok) this->RefreshTachDisplay();
 
 	if (ok) {
 		this->ReadErrorCount = 0;
@@ -1631,6 +1639,13 @@ void FANCONTROL::PullSharedState() {
 	if (!shared)
 		return;
 
+	// cmdSeq is monotonic for one shared mapping. A regression means the
+	// engine recreated/zeroed the mapping while this client stayed alive.
+	// Drop the old client command epoch so the next published engine state
+	// becomes authoritative instead of waiting for an impossible old ack.
+	if (shared->cmdSeq < this->LastCmdSeq)
+		this->LastCmdSeq = shared->cmdSeq;
+
 	// mirror engine log lines even when the state itself has not moved
 	const LONG ringmax = (LONG)ARRAYMAX(shared->traceLines);
 	LONG traceSeq = shared->traceSeq;
@@ -1659,8 +1674,10 @@ void FANCONTROL::PullSharedState() {
 		this->State.SensorName[i] = this->gSensorNames[i];
 	}
 
-	// follow the engine's mode once it has acted on everything we asked for
-	if (shared->ackSeq >= this->LastCmdSeq) {
+	// follow the engine's mode once it has acted on everything we asked for.
+	// A freshly recreated mapping has mode=0 until the first engine publish;
+	// never turn that transient zero into UI state.
+	if (shared->ackSeq >= this->LastCmdSeq && shared->mode >= 1 && shared->mode <= 3) {
 		if (shared->mode != this->CurrentModeFromDialog())
 			this->ModeToDialog(shared->mode);
 		this->IndSmartLevel = shared->smartLevel;
@@ -1676,6 +1693,15 @@ void FANCONTROL::SendCommand(int smart) {
 	FCSHARED* shared = SharedState();
 	if (!shared)
 		return;
+
+	// Never replay UI state from a previous engine generation. Resync first;
+	// if the engine has not published yet PullSharedState intentionally leaves
+	// the local mode alone and a later timer publication will complete resync.
+	if (shared->cmdSeq < this->LastCmdSeq) {
+		this->LastCmdSeq = shared->cmdSeq;
+		this->PullSharedState();
+		return;
+	}
 
 	::GetDlgItemText(this->hwndDialog, 8310, shared->cmdLevelText, sizeof(shared->cmdLevelText));
 

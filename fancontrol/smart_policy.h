@@ -192,9 +192,10 @@ public:
 			return handback(s, Reason::UnconfirmedLevel);
 		if (s.level < config_.calibration.front().level || s.level > config_.calibration.back().level)
 			return handback(s, Reason::LevelOutsideCalibration);
-		// A stopped fan takes time to spin up. Restart at the recovery
-		// threshold without waiting for the ordinary rise dwell.
-		if (s.level == 0 && (late || s.temperature >= config_.recover))
+		// A genuinely late observation while stopped is conservative: restart.
+		// Temperature demand itself uses the ordinary rise/hot-rise dwell below,
+		// so a one-poll spike cannot chatter a stopped fan back to level 1.
+		if (s.level == 0 && late)
 			return request(1, s.time_ms, Reason::Restart);
 		const int index = s.level-config_.calibration.front().level;
 		if (s.level != last_level_) {
@@ -208,10 +209,14 @@ public:
 		const auto& steps = config_.calibration;
 		const double target = target_rpm(config_, s.temperature);
 		int direction = 0;
-		if (i+1 < steps.size() &&
-		    target > steps[i].rpm + (steps[i+1].rpm-steps[i].rpm)/2 + config_.hysteresis)
-			direction = 1;
-		else if (i && target < steps[i-1].rpm + (steps[i].rpm-steps[i-1].rpm)/2 - config_.hysteresis)
+		if (i+1 < steps.size()) {
+			const double rise_mid = steps[i].rpm + (steps[i+1].rpm-steps[i].rpm)/2;
+			if (target > rise_mid + config_.hysteresis ||
+			    (direction_ > 0 && target >= rise_mid - config_.hysteresis))
+				direction = 1;
+		}
+		if (!direction && i &&
+		    target < steps[i-1].rpm + (steps[i].rpm-steps[i-1].rpm)/2 - config_.hysteresis)
 			direction = -1;
 		if (direction < 0 && s.level == 1 && steps.front().level == 0 &&
 		    s.temperature >= config_.recover)

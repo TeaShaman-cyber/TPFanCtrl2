@@ -17,6 +17,7 @@
 #define SHAREDSTATE_H
 
 #pragma once
+#include <cstdint>
 
 // Each packed diagnostic word contains the raw 16-bit sample and its
 // status in bits 16..23. A valid range is not a physical RPM guarantee.
@@ -55,6 +56,10 @@ struct FCSHARED {
 	LONG tachVersion;
 	volatile LONG tachSample1;
 	volatile LONG tachSample2;
+
+	// Optional qualified display suffix; version-1 tach offsets remain unchanged.
+	volatile LONG qualifiedVersion; // 0 unknown, 1 enabled, 2 disabled
+	alignas(8) volatile int64_t qualifiedTach;
 };
 
 bool SharedState_Create();   // engine side, fails if it cannot be created
@@ -70,5 +75,9 @@ FCSHARED* SharedState();     // NULL until created or attached
 void SharedState_PublishTach(unsigned char lo1, unsigned char hi1,
 	unsigned char lo2, unsigned char hi2, bool strictObf);
 void SharedState_MarkTachStale();
+int SharedState_QualifiedTachMode(); // -1 unknown/legacy, 0 disabled, 1 enabled
+void SharedState_SetQualifiedTachEnabled(bool enabled); // engine initialization only
+uint64_t SharedState_ReadQualifiedTach();
+void SharedState_PublishQualifiedTach(uint64_t word);
 
 #endif // SHAREDSTATE_H
