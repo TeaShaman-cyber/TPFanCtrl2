@@ -346,7 +346,7 @@ protected:
 	ULONG OnTimer(WPARAM timerId);
 	ULONG OnCommand(WPARAM mp1);
 	ULONG OnPowerBroadcast(WPARAM mp1, LPARAM mp2);
-	ULONG OnEndSession();
+	ULONG OnEndSession(WPARAM ending);
 	ULONG OnNewData(WPARAM mp1);
 	void PollTimerTick();
 	void CompleteSuccessfulPoll();
@@ -354,7 +354,7 @@ protected:
 	ULONG OnTaskbarNotify(LPARAM mp2);
 
 	// Shared helpers
-	bool TryClose();
+	bool TryClose(bool sessionEnding = false);
 	void SwitchSmartLevel(int level);
 	void ScheduleRestore();
 	void PullSharedState();

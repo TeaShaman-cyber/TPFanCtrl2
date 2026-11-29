@@ -31,6 +31,18 @@ int main(){
      wait_result=WAIT_OBJECT_0;f.PollTimerTick();
      assert(f.hThread==0&&closes==1&&f.commands==std::vector<int>{128});
      f.PollTimerTick();assert(poll_posts==0&&f.commands.size()==1);}
+    // Fast timer retries a pending close independently of the poll cycle.
+    {reset_fixture();FANCONTROL f;wait_result=WAIT_TIMEOUT;assert(!f.TryClose());
+     wait_result=WAIT_OBJECT_0;assert(f.OnTimer(2)==0);
+     assert(f.m_closeCommitted&&f.commands==std::vector<int>{128});}
+    // Genuine OS session end keeps the legacy synchronous worker join.
+    {reset_fixture();FANCONTROL f;f.EndSessionMessage(1);
+     assert(last_wait_ms==INFINITE&&f.m_closeCommitted&&f.commands==std::vector<int>{128});}
+    // A cancelled OS session end must not initiate closing.
+    {reset_fixture();FANCONTROL f;f.EndSessionMessage(0);
+     assert(!f.m_needClose&&f.hThread==1&&f.commands.empty());}
+    {reset_fixture();FANCONTROL f;f.Runs_as_service=true;f.EndSessionMessage(1);
+     assert(!f.m_needClose&&f.commands.empty());}
     // A failed BIOS handback remains pending even without a worker.
     {reset_fixture();FANCONTROL f;f.hThread=0;f.command_ok=false;
      assert(!f.TryClose()&&f.m_needClose&&f.commands.size()==1);
@@ -93,7 +105,7 @@ int main(){
     {reset_fixture();FANCONTROL f;f.CurrentMode=2;f.SmartLive.on=true;f.isPowerSuspendState=true;deliver(f,0);
      assert(f.commands.empty());}
     {reset_fixture();FANCONTROL f;f.ReadErrorCount=3;deliver(f,0);
-     assert(f.commands==std::vector<int>{128}&&end_sessions==1);}
+     assert(f.commands==std::vector<int>({128,128})&&f.m_closeCommitted&&end_sessions==0);}
     {reset_fixture();FANCONTROL f;f.ReadErrorCount=3;f.command_ok=false;deliver(f,0);
      assert(f.commands==std::vector<int>{128}&&end_sessions==0);}
     {reset_fixture();FANCONTROL f;f.restorePending=true;f.restoreGoodReads=1;deliver(f,1);
@@ -180,7 +192,7 @@ int main(){
     {reset_fixture();FANCONTROL f;f.CurrentMode=2;f.SmartLive.on=true;f.restorePending=true;deliver(f,0);
      assert(f.commands.empty());}
     {reset_fixture();FANCONTROL f;f.CurrentMode=2;f.SmartLive.on=true;f.ReadErrorCount=3;deliver(f,0);
-     assert(f.commands==std::vector<int>{128}&&end_sessions==1);}
+     assert(f.commands==std::vector<int>({128,128})&&f.m_closeCommitted&&end_sessions==0);}
     {reset_fixture();FANCONTROL f;f.SmartLive.on=true;f.restorePending=true;f.restoreGoodReads=1;
      f.CpuMsrFrame={true,false,72,73,0,1900};deliver(f,1);assert(!f.restorePending);}
     {reset_fixture();FANCONTROL f;f.SmartLive.on=true;f.restorePending=true;f.restoreGoodReads=1;

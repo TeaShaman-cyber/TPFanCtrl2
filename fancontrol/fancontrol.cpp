@@ -748,7 +748,7 @@ ULONG FANCONTROL::DlgProc(HWND hwnd, ULONG msg, WPARAM mp1, LPARAM mp2) {
 		return OnPowerBroadcast(mp1, mp2);
 
 	case WM_ENDSESSION:
-		return OnEndSession();
+		return OnEndSession(mp1);
 
 	case WM_SIZE:
 		if (mp1 == SIZE_MINIMIZED && this->MinimizeToSysTray)
@@ -870,9 +870,10 @@ ULONG FANCONTROL::OnHotKey(WPARAM mp1) {
 //-------------------------------------------------------------------------
 ULONG FANCONTROL::OnTimer(WPARAM timerId) {
 	this->DrainTrace();
-	// Retry an acknowledged SCM request even if no poll completion arrives.
-	if (ServiceStopRequested()) {
+	// Retry on the title timer too, independently of the poll interval.
+	if (ServiceStopRequested() || m_needClose) {
 		TryClose();
+		if (timerId == 2 && !m_closeCommitted) this->RefreshTachDisplay();
 		return 0;
 	}
 	// an outside shutdown request, taken through TryClose so the BIOS gets the fan back
@@ -1333,9 +1334,11 @@ ULONG FANCONTROL::OnPowerBroadcast(WPARAM mp1, LPARAM mp2) {
 //-------------------------------------------------------------------------
 //  WM_ENDSESSION handler
 //-------------------------------------------------------------------------
-ULONG FANCONTROL::OnEndSession() {
-	if (!this->Runs_as_service) {
-		TryClose();
+ULONG FANCONTROL::OnEndSession(WPARAM ending) {
+	// The OS may terminate us as soon as this handler returns. Preserve the
+	// legacy synchronous join here, not for interactive close requests.
+	if (ending && !this->Runs_as_service) {
+		TryClose(true);
 	}
 	return 0;
 }
@@ -1466,7 +1469,7 @@ void FANCONTROL::HandleFailedPoll(bool joined) {
 		if (ok) {
 			this->Trace("Set to BIOS Mode, to many consecutive read errors");
 			::Sleep(2000);
-			::SendMessage(this->hwndDialog, WM_ENDSESSION, 0, 0);
+			if (!this->Runs_as_service) TryClose();
 		}
 	}
 	if (joined && !g_clientMode) this->LogJointPoll(false, this->SmartPoll.handler, -1, -1, false, -1, false);
@@ -1595,14 +1598,15 @@ ULONG FANCONTROL::OnTaskbarNotify(LPARAM mp2) {
 //-------------------------------------------------------------------------
 //  attempt graceful shutdown: set fan to BIOS, kill timers, dismiss dialog
 //-------------------------------------------------------------------------
-bool FANCONTROL::TryClose() {
+bool FANCONTROL::TryClose(bool sessionEnding) {
 	if (m_closeCommitted) return true;
 	const bool firstRequest = !m_needClose;
 	m_needClose = true;
-	// The worker may be stuck in driver I/O. Keep its ownership, leave the
-	// message loop responsive and retry on a timer or completion wakeup.
+	// Keep worker ownership until it exits. Interactive close retries on
+	// the timer or completion wakeup; actual OS termination keeps the
+	// previous synchronous join. Neither can guarantee driver progress.
 	if (this->hThread) {
-		const DWORD wait = ::WaitForSingleObject(this->hThread, 0);
+		const DWORD wait = ::WaitForSingleObject(this->hThread, sessionEnding ? INFINITE : 0);
 		if (wait != WAIT_OBJECT_0) {
 			if (wait != WAIT_TIMEOUT || firstRequest)
 				this->Trace("Worker not joined; deferring close");

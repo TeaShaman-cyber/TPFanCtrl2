@@ -82,7 +82,7 @@ struct FANCONTROL {
     int m_fanTimer=1,m_titleTimer=2,m_iconTimer=3,m_renewTimer=4;
     int hwndDialog=1,hThread=1,ReadErrorCount=0,MaxReadErrors=3;
     bool restorePending=false,isPowerSuspendState=false,m_needClose=false,lid=false;
-    bool m_closeCommitted=false,FinalSeen=false;
+    bool m_closeCommitted=false,FinalSeen=false,Runs_as_service=false;
     int restoreGoodReads=0,savedMode=3;
     uint32_t restoreNotBefore=0;
     int ActiveMode=1,SingleFan=1,UseTWR=0,EcTelemetryWaitMs=5;
@@ -139,11 +139,14 @@ struct FANCONTROL {
     int CreateThread(int(*)(void*),void*){++workers_created;return 2;}
     void SendCommand(int){++client_requests;}
     void GetDataMessage();
+    ULONG EndSessionMessage(WPARAM);
+    ULONG OnEndSession(WPARAM);
+    ULONG OnTimer(WPARAM);
     void PullSharedState(){++ipc_pulls;}
     void Tracecsv(const char*){++csv_calls;}
     void PollTimerTick();
     ULONG OnNewData(WPARAM);
-    bool TryClose();
+    bool TryClose(bool sessionEnding=false);
     void ObserveEcTachQuality(bool);
     bool QualifiedTachDisplayEnabled()const;
     void RefreshTachDisplay();
