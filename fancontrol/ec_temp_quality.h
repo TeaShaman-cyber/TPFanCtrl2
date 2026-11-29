@@ -31,23 +31,26 @@ struct SlotPair {
 };
 struct SlotAssessment { int confirmed,disputed; };
 inline bool plausible(unsigned v) { return v>0 && v<128; }
+inline SlotAssessment qualify_slot(const Slot& s) {
+    const bool a=plausible(s.a), b=plausible(s.b);
+    const unsigned hi=a && (!b || s.a>s.b)?s.a:b?s.b:0;
+    unsigned confirmed=0;
+    if(a && b && s.ready_a==1 && s.ready_b==1) {
+        const unsigned lo=s.a<s.b?s.a:s.b;
+        // A wide disagreement only establishes the lower bound.
+        confirmed=hi-lo<=5?hi:lo;
+    }
+    const int conservative=static_cast<int>(confirmed>110?110:confirmed);
+    const int disputed=hi>confirmed+5?static_cast<int>(hi):0;
+    return {conservative,disputed};
+}
 inline SlotAssessment qualify_slots(const Slot* slots,unsigned mask) {
     SlotAssessment result{0,0};
     for(unsigned i=0;i<12;++i) {
         if(!(mask & (1u<<i))) continue;
-        const auto& s=slots[i];
-        const bool a=plausible(s.a), b=plausible(s.b);
-        const unsigned hi=a && (!b || s.a>s.b)?s.a:b?s.b:0;
-        unsigned confirmed=0;
-        if(a && b && s.ready_a==1 && s.ready_b==1) {
-            const unsigned lo=s.a<s.b?s.a:s.b;
-            // A wide disagreement only establishes the lower bound.
-            confirmed=hi-lo<=5?hi:lo;
-        }
-        const int conservative=static_cast<int>(confirmed>110?110:confirmed);
-        if(conservative>result.confirmed) result.confirmed=conservative;
-        if(hi>confirmed+5 && static_cast<int>(hi)>result.disputed)
-            result.disputed=static_cast<int>(hi);
+        const auto q=qualify_slot(slots[i]);
+        if(q.confirmed>result.confirmed) result.confirmed=q.confirmed;
+        if(q.disputed>result.disputed) result.disputed=q.disputed;
     }
     if(result.disputed<=result.confirmed) result.disputed=0;
     return result;
