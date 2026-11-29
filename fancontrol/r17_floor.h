@@ -30,7 +30,12 @@ template<class Transport> Result sample(Transport& t) {
         for(unsigned i=0;i<4;++i)if(!t.read(offsets[i],s[i]))return false;
         return true;
     };
-    if(!t.idle() || !state(r.before)){
+    // Admission is a status-only observation. If busy before our first
+    // command, do not attribute another owner's state to this monitor.
+    if(!t.idle()){
+        r.status=guard_rejected;return r;
+    }
+    if(!state(r.before)){
         r.inhibit=true;r.status=transport_uncertain;return r;
     }
     r.before_valid=true;

@@ -32,6 +32,8 @@ int main(){
         assert(x.status!=r17_floor::complete);
         if(!q.synced){assert(x.inhibit);assert(r17_floor::display_word(x,1000,1050)==floor_display::Fault);}
     }
+    Fake busy;busy.synced=false;auto skip=r17_floor::sample(busy);
+    assert(!skip.inhibit && skip.status==r17_floor::guard_rejected && busy.step==0 && busy.writes.empty());
     Fake bad;bad.page=0x60+1;auto b=r17_floor::sample(bad);
     assert(b.status==r17_floor::guard_rejected && bad.writes.empty());
     Fake bios;bios.level=128;bios.atmx=1;assert(r17_floor::sample(bios).status==r17_floor::complete);
