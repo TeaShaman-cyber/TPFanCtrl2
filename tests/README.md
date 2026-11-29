@@ -69,7 +69,7 @@ refreshed by the existing 500ms UI timer; the client never opens the EC.
 An optional IPC suffix contains one atomic floor/ceiling/tick word, preserving
 prior offsets and mapping compatibility. Display: 25/500, 500/500 MAX,
 old after 60s, -- after 120s or missing evidence; EC FAULT for uncertain
-transport. Only matching bounds from a completed dual observation with
+transport. Only matching bounds (4 bytes per read, not the full 10-byte row) from a completed dual observation with
 restored state qualify. No inferred floor from RPM.
 
 The candidate worker reuses the reviewed strict row56 transport after the
@@ -81,3 +81,8 @@ does not establish safe BIOS handback or automatic recovery across restart.
 The hardware producer remains deliberately disabled (no config opt-in) in
 this draft until that safety boundary is qualified. Do not deploy as a
 working live monitor. No actual laptop I/O in the tests.
+
+The monitor trace is separately tagged EcPair r17-floor v1; it is not a full
+row and must not be interpreted as one by the warehouse. The bounds-only
+path retains the before/after state and selector checks. It omits the six
+bytes of target, feedback and output on each of the two reads.

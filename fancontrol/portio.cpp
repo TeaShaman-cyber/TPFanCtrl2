@@ -545,10 +545,10 @@ void FANCONTROL::ObserveR17Floor(){
     EcAccess.Unlock();
     SharedState_PublishFloor(r.inhibit ? floor_display::Fault :
         R17FloorInhibited ? 0 : r17_floor::display_word(r,begin,end));
-    char a[21],b[21],before[9],after[9],line[256];
+    char a[9],b[9],before[9],after[9],line[256];
     R17Hex(r.a,r.a_valid,a);R17Hex(r.b,r.b_valid,b);
     R17Hex(r.before,r.before_valid,before);R17Hex(r.after,r.after_valid,after);
-    sprintf_s(line,sizeof(line),"EcPair r17 v1 %llu,%llu,%llu,%llu,%d,%s,%s,%s,%s,%d",
+    sprintf_s(line,sizeof(line),"EcPair r17-floor v1 %llu,%llu,%llu,%llu,%d,%s,%s,%s,%s,%d",
         static_cast<unsigned long long>(begin),static_cast<unsigned long long>(end),begin_ns,end_ns,
         static_cast<int>(r.status),before,after,a,b,R17FloorInhibited?1:0);
     Trace(line);

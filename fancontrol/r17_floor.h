@@ -8,7 +8,7 @@ struct Result {
     Status status=failed;
     bool inhibit=false, before_valid=false, after_valid=false, a_valid=false, b_valid=false;
     std::array<unsigned char,4> before{},after{};
-    std::array<unsigned char,10> a{},b{};
+    std::array<unsigned char,4> a{},b{};
 };
 // Display only: two matching bounds, exact supported state, no stale evidence.
 inline uint64_t display_word(const Result& r, uint64_t begin, uint64_t end) {
@@ -16,11 +16,11 @@ inline uint64_t display_word(const Result& r, uint64_t begin, uint64_t end) {
     if (r.status!=complete || !r.before_valid || !r.after_valid ||
         !r.a_valid || !r.b_valid || r.before!=r.after ||
         end<begin || end-begin>2000) return 0;
-    auto word=[](const std::array<unsigned char,10>& a,unsigned n) {
+    auto word=[](const std::array<unsigned char,4>& a,unsigned n) {
         return unsigned(a[n])|(unsigned(a[n+1])<<8);
     };
-    if (word(r.a,6)!=word(r.b,6) || word(r.a,8)!=word(r.b,8)) return 0;
-    return floor_display::pack(word(r.a,8),word(r.a,6),begin);
+    if (word(r.a,0)!=word(r.b,0) || word(r.a,2)!=word(r.b,2)) return 0;
+    return floor_display::pack(word(r.a,2),word(r.a,0),begin);
 }
 // Caller owns the existing EC mutex for the entire transaction.
 template<class Transport> Result sample(Transport& t) {
@@ -40,8 +40,8 @@ template<class Transport> Result sample(Transport& t) {
     }
     unsigned char page=0;
     if(t.select(0x56) && t.read(0x81,page) && page==0x56){
-        auto row=[&](std::array<unsigned char,10>& a){
-            for(unsigned i=0;i<10;++i)if(!t.read(0xa0+i,a[i]))return false;
+        auto row=[&](std::array<unsigned char,4>& a){
+            for(unsigned i=0;i<4;++i)if(!t.read(0xa6+i,a[i]))return false;
             return true;
         };
         r.a_valid=row(r.a);
