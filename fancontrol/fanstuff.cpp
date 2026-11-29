@@ -960,11 +960,8 @@ void FANCONTROL::LogJointPoll(bool poll_ok, uint64_t now, int mode, int level, b
 }
 
 void FANCONTROL::ObserveEcTachQuality(bool poll_ok) {
-    if (!this->EcTachReport) {
-        SharedState_PublishQualifiedTach(tach_display::update(
-            SharedState_ReadQualifiedTach(),{-1,-1,'-',ec_tach::Quality::Unknown},0));
-        return;
-    }
+    // Publication follows every joined poll; only diagnostics are throttled.
+    const bool report = this->EcTachReport;
     this->EcTachReport = false;
     const auto now = GetTickCount64();
     const auto& f = this->EcTachFrame;
@@ -974,6 +971,7 @@ void FANCONTROL::ObserveEcTachQuality(bool poll_ok) {
         this->SmartPoll.worker <= f.begin && f.end <= this->SmartPoll.ec_done;
     const auto q = ec_tach::assess(f, now, epoch, poll_ok && ordered, 2000);
     SharedState_PublishQualifiedTach(tach_display::update(SharedState_ReadQualifiedTach(),q,f.begin));
+    if (!report) return;
     char msg[160];
     // EcPair prefix keeps this in the existing diagnostic archive allowlist.
     sprintf_s(msg, sizeof(msg),
