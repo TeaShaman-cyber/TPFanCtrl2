@@ -50,7 +50,7 @@ int main() {
 def test_ipc_publisher(tmp_path):
     root = Path(__file__).resolve().parents[1]
     source = (root / "fancontrol/sharedstate.cpp").read_text(encoding="utf-8-sig")
-    start = source.index("uint64_t SharedState_ReadQualifiedTach()")
+    start = source.index("int SharedState_QualifiedTachMode()")
     end = source.index("void SharedState_PublishTach(",start)
     cpp = tmp_path / "ipc.cpp"
     cpp.write_text(r'''
@@ -62,6 +62,10 @@ using LONG = int32_t;
 static FCSHARED state{};
 static FCSHARED* s_view=&state;
 static bool s_hasQualifiedFields=true;
+LONG InterlockedCompareExchange(volatile LONG* p,LONG value,LONG expected){
+    LONG old=*p;if(old==expected)*p=value;return old;
+}
+LONG InterlockedExchange(volatile LONG* p,LONG value){LONG old=*p;*p=value;return old;}
 int64_t InterlockedCompareExchange64(volatile int64_t* p,int64_t value,int64_t expected){
     int64_t old=*p;if(old==expected)*p=value;return old;
 }
@@ -74,11 +78,21 @@ static_assert(offsetof(FCSHARED,qualifiedTach)%8==0,"atomic alignment");
 int main(){
     assert(SharedState_ReadQualifiedTach()==0);
     SharedState_PublishQualifiedTach(123);assert(state.qualifiedTach==0);
-    state.qualifiedVersion=1;
+    assert(SharedState_QualifiedTachMode()==-1);
+    SharedState_SetQualifiedTachEnabled(false);
+    assert(SharedState_QualifiedTachMode()==0);
+    SharedState_PublishQualifiedTach(123);assert(state.qualifiedTach==0);
+    SharedState_SetQualifiedTachEnabled(true);
+    assert(SharedState_QualifiedTachMode()==1);
     SharedState_PublishQualifiedTach(0x123456789abcULL);
     assert(SharedState_ReadQualifiedTach()==0x123456789abcULL);
     assert(state.tachSample1==0 && state.tachSample2==0 && state.stateSeq==0);
+    SharedState_SetQualifiedTachEnabled(false);
+    assert(SharedState_QualifiedTachMode()==0 && SharedState_ReadQualifiedTach()==0);
+    SharedState_SetQualifiedTachEnabled(true);
+    SharedState_PublishQualifiedTach(0x123456789abcULL);
     s_hasQualifiedFields=false;
+    assert(SharedState_QualifiedTachMode()==-1);
     SharedState_PublishQualifiedTach(0);assert(SharedState_ReadQualifiedTach()==0);
     assert(state.qualifiedTach==0x123456789abcULL);
     s_hasQualifiedFields=true;s_view=nullptr;
@@ -100,6 +114,8 @@ def test_dialog_projection(tmp_path):
 #include <string>
 #include "tach_display.h"
 bool g_clientMode=false;
+int engine_mode=1;
+int SharedState_QualifiedTachMode(){return engine_mode;}
 uint64_t tick=1000, published=0;
 std::string text;
 uint64_t GetTickCount64(){return tick;}
@@ -122,6 +138,15 @@ int main(){
     engine.RefreshTachDisplay();assert(text=="2523 RPM D");
     g_clientMode=true;
     client.RefreshTachDisplay();assert(text=="2523 RPM D");
+    // Engine setting wins even when the client INI differs.
+    engine_mode=0; text="raw retained";client.RefreshTachDisplay();
+    assert(text=="raw retained" && !client.QualifiedTachDisplayEnabled());
+    client.EcTelemetryWaitMs=-1;engine_mode=1;
+    assert(client.QualifiedTachDisplayEnabled());
+    client.RefreshTachDisplay();assert(text=="2523 RPM D");
+    engine_mode=-1;assert(!client.QualifiedTachDisplayEnabled());
+    client.EcTelemetryWaitMs=0;assert(client.QualifiedTachDisplayEnabled());
+    engine_mode=1;
     tick=3001;client.RefreshTachDisplay();assert(text=="2523 ~2s");
     tick=6001;client.RefreshTachDisplay();assert(text=="-- RPM");
     client.InvalidateTachDisplay();
