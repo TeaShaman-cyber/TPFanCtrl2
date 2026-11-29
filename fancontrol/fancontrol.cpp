@@ -128,6 +128,7 @@ FANCONTROL::FANCONTROL(HINSTANCE hinstapp)
 	InitSensorNames();
 	InitSmartLevels();
 	this->ReadConfig("TPFanControl.ini");
+	if (!g_clientMode) SharedState_SetQualifiedTachEnabled(this->QualifiedTachDisplayEnabled());
 	InitDialogWindow();
 	HandleStartupDelay();
 	SubscribePowerEvents();
