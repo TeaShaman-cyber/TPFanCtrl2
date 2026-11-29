@@ -346,11 +346,12 @@ def test_live_read_failure_attempts_immediate_handback(tmp_path):
 bool g_clientMode=false;
 void SharedState_MarkTachStale(){}
 void Sleep(int){}
-constexpr int WM_ENDSESSION=1;
-void SendMessage(int,int,int,int){}
+
 struct Controller {
     bool ActiveMode=true, SingleFan=true, isPowerSuspendState=false, restorePending=false;
-    bool FanCommandPending=false, success=true;
+    bool FanCommandPending=false, success=true, Runs_as_service=false;
+    int close_requests=0;
+    void TryClose(){++close_requests;}
     int CurrentMode=2, ReadErrorCount=0, MaxReadErrors=10, hwndDialog=0, writes=0, mode=2;
     struct Policy {bool on=true; bool enabled(){return on;} void reset(){}} SmartLive,SmartShadow;
     void Trace(const char*){}
@@ -376,6 +377,8 @@ int main(){
  Controller e; e.isPowerSuspendState=true; e.fail(); assert(e.writes==0);
  Controller f; f.restorePending=true; f.fail(); assert(f.writes==0);
  Controller g; g_clientMode=true; g.fail(); assert(g.writes==0 && g.records==0);
+ Controller h; g_clientMode=false; h.ReadErrorCount=10; h.fail(); assert(h.writes==1 && h.close_requests==1);
+ Controller i; i.Runs_as_service=true; i.ReadErrorCount=10; i.fail(); assert(i.writes==1 && i.close_requests==0);
 }
 '''
     code=tmp_path/"read-failure.cpp"

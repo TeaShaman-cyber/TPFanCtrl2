@@ -61,3 +61,12 @@ routing, client publication boundaries, command acknowledgements, sensor
 quarantine and manual exit. This is orchestration evidence, not real WinAPI
 scheduling, transport or thermal-policy correctness. See the advisory CRAP
 report for individual harness branch coverage; UNKNOWN stays UNKNOWN.
+
+Deferred close coverage: the same exact-source dispatcher harness checks a
+running worker (zero-time wait; no EC access or ownership loss), missing
+completion, delayed successful handback, failed handback with no worker,
+failed dismissal post, late queued GETDATA, client/passive close and service
+stop dispatch. Pending close suppresses normal poll dispatch and preserves
+retry timers until a dismissal is queued. These are fake WinAPI checks, not
+proof of cancellation of blocked driver I/O, timely BIOS handback, actual
+SCM shutdown, or safe destructor behavior on every exit path.

@@ -15,6 +15,12 @@ def test_dialog_dispatch(tmp_path):
         body(f,"bool FANCONTROL::QualifiedTachDisplayEnabled()","//-------------------------------------------------------------------------")+"\n"+
         body(f,"bool FANCONTROL::HandleData(","\n//-------------------------------------------------------------------------")+"\n"+
         body(f,"void FANCONTROL::ObserveEcTachQuality(","void FANCONTROL::ObserveEcTempGate(")+"\n"+
+        "void FANCONTROL::GetDataMessage(){switch(WM__GETDATA){\n"+
+        body(c,"case WM__GETDATA:","case WM__NEWDATA:")+"\n}}\n"+
+        "ULONG FANCONTROL::EndSessionMessage(WPARAM mp1){switch(WM_ENDSESSION){\n"+
+        body(c,"case WM_ENDSESSION:","case WM__GETDATA:").split("\n\n",1)[0]+"\n}return 0;}\n"+
+        body(c,"ULONG FANCONTROL::OnEndSession(","\n//-------------------------------------------------------------------------")+"\n"+
+        body(c,"ULONG FANCONTROL::OnTimer(","\n\t// an outside shutdown request")+"\nreturn 1;}\n"+
         body(c,"void FANCONTROL::PollTimerTick(","\n//-------------------------------------------------------------------------")+"\n"+
         body(c,"bool FANCONTROL::TryClose(","\n//-------------------------------------------------------------------------")+"\n"+
         (root/"tests/dialog_dispatch_cases.inc").read_text())
