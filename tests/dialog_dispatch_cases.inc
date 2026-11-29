@@ -1,0 +1,117 @@
+int main(){
+    {reset_fixture();FANCONTROL f;f.OnNewData(1);
+     assert(f.hThread==0&&closes==1&&f.temp_observes==1&&f.joint_ok==1);
+     assert(fields[8102]=="2396 RPM D"&&f.fan1speed==2395);
+     assert(f.ReadErrorCount==0&&f.commands.empty()&&shared.stateSeq==1);}
+    {reset_fixture();FANCONTROL f;f.EcTachFrame={};f.OnNewData(0);
+     assert(f.ReadErrorCount==1&&f.joint_fail==1&&stale_calls==1&&fields[8102]=="-- RPM");
+     assert(f.commands.empty()&&shared.stateSeq==0);}
+    {reset_fixture();FANCONTROL f;f.OnNewData(1);
+     f.hThread=1;f.EcTachFrame={};tick=2300;f.OnNewData(0);
+     assert(fields[8102]=="2396 ~1s"&&f.ReadErrorCount==1);}
+    {reset_fixture();FANCONTROL f;f.hThread=0;g_clientMode=true;f.OnNewData(1);
+     assert(f.commands.empty()&&shared.stateSeq==0&&f.temp_observes==0&&f.joint_ok==0);}
+    {reset_fixture();FANCONTROL f;f.CurrentMode=2;f.SmartLive.on=true;f.OnNewData(0);
+     assert(f.CurrentMode==1&&f.commands==std::vector<int>{128});}
+    {reset_fixture();FANCONTROL f;f.CurrentMode=2;f.SmartLive.on=true;f.isPowerSuspendState=true;f.OnNewData(0);
+     assert(f.commands.empty());}
+    {reset_fixture();FANCONTROL f;f.ReadErrorCount=3;f.OnNewData(0);
+     assert(f.commands==std::vector<int>{128}&&end_sessions==1);}
+    {reset_fixture();FANCONTROL f;f.ReadErrorCount=3;f.command_ok=false;f.OnNewData(0);
+     assert(f.commands==std::vector<int>{128}&&end_sessions==0);}
+    {reset_fixture();FANCONTROL f;f.restorePending=true;f.restoreGoodReads=1;f.OnNewData(1);
+     assert(!f.restorePending&&f.savedMode==-1&&f.restoreGoodReads==2);}
+    {reset_fixture();FANCONTROL f;f.restorePending=true;f.restoreGoodReads=1;f.lid=true;f.OnNewData(1);
+     assert(f.restorePending&&f.restoreGoodReads==2);}
+    {reset_fixture();FANCONTROL f;f.restorePending=true;f.restoreGoodReads=1;f.State.Sensors[0]=0;f.OnNewData(1);
+     assert(f.restorePending&&f.restoreGoodReads==0);}
+    {reset_fixture();FANCONTROL f;f.m_needClose=true;f.OnNewData(1);
+     assert(!f.m_needClose&&end_sessions==1&&close_posts==1);}
+    {reset_fixture();FANCONTROL f;f.CurrentMode=1;f.PreviousMode=3;f.OnNewData(1);
+     assert(f.commands==std::vector<int>{128});}
+    {reset_fixture();FANCONTROL f;f.CurrentMode=2;f.OnNewData(1);
+     assert(f.smart_calls==1&&f.smart_shadow_calls==1&&f.smart_live_calls==0);}
+    {reset_fixture();FANCONTROL f;f.CurrentMode=2;f.SmartLive.on=true;f.OnNewData(1);
+     assert(f.smart_calls==0&&f.smart_live_calls==1);}
+    {reset_fixture();FANCONTROL f;manual="0x40";f.spun=false;f.OnNewData(1);
+     assert(f.commands==std::vector<int>{7});}
+    {reset_fixture();FANCONTROL f;manual="x'40";f.OnNewData(1);
+     assert(f.commands==std::vector<int>{64});}
+    {reset_fixture();FANCONTROL f;manual="256";f.OnNewData(1);
+     assert(f.commands.empty());}
+    {reset_fixture();FANCONTROL f;shared.cmdSeq=1;shared.cmdMode=3;strcpy(shared.cmdLevelText,"2");f.OnNewData(1);
+     assert(shared.ackSeq==1&&f.commands==std::vector<int>{2});}
+    {reset_fixture();FANCONTROL f;shared.cmdSeq=1;shared.cmdSmart=1;f.OnNewData(1);
+     assert(shared.ackSeq==1&&shared.smartLevel==1);}
+    {reset_fixture();FANCONTROL f;f.SingleFan=0;f.UseTWR=1;f.State.Fan2Ctrl=2;f.OnNewData(1);
+     assert(fields[8102]=="2395/2395 RPM"&&f.commands==std::vector<int>{1});}
+    {reset_fixture();FANCONTROL f;f.SlimDialog=1;f.StayOnTop=1;f.Fahrenheit=1;f.ShowAll=1;f.OnNewData(1);
+     assert(fields[8103]=="149° F"&&fields[8101].find("n/a")!=std::string::npos);}
+    {reset_fixture();FANCONTROL f;f.ErraticSensorGuard=1;f.State.Sensors[0]=40;f.HandleData(false);
+     for(int k=0;k<3;k++){f.State.Sensors[0]=char(k%2?40:70);f.HandleData(false);}
+     assert(f.SensorErratic[0]==1&&f.MaxTemp==0);}
+    {reset_fixture();FANCONTROL f;f.ManModeExitInternal=60;f.OnNewData(1);
+     assert(f.CurrentMode==2);}
+    {reset_fixture();FANCONTROL f;f.QualifiedThermalActive=true;f.ThermalFault=true;f.OnNewData(1);
+     assert(f.CurrentMode==2);}
+
+    {reset_fixture();FANCONTROL f;strcpy(f.IgnoreSensors,"BAT,GPU");f.State.SensorName[1]="BAT";f.State.Sensors[1]=100;
+     f.State.SensorName[2]="GPU";f.State.Sensors[2]=128;f.State.SensorName[3]="SEN";f.State.Sensors[3]=50;
+     f.ShowAll=1;f.HandleData(false);assert(f.MaxTemp==65&&f.iMaxTemp==0);}
+    {reset_fixture();FANCONTROL f;f.ShowBiasedTemps=1;f.SensorOffset[0]={10,60,70};
+     f.HandleData(false);assert(f.MaxTemp==65);
+     f.State.Sensors[0]=80;f.HandleData(false);assert(f.MaxTemp==70);}
+    {reset_fixture();FANCONTROL f;f.ShowBiasedTemps=1;f.SensorOffset[0].offs=-100;
+     f.HandleData(false);assert(f.MaxTemp==0);}
+    {reset_fixture();FANCONTROL f;f.State.Fan1SpeedHi=0xff;f.State.Fan2SpeedHi=0xff;
+     f.OnNewData(1);assert(f.fan1speed==2500&&f.fan2speed==2500&&fields[8102]=="2396 RPM D");}
+    for(int slim=0;slim<2;++slim)for(int top=0;top<2;++top){
+     reset_fixture();FANCONTROL f;f.SlimDialog=slim;f.StayOnTop=top;f.CurrentMode=1;
+     f.PreviousMode=2;f.State.FanCtrl=char(128);f.OnNewData(1);assert(f.commands.empty());
+     assert(fields[8100].find(slim?"Fan":"BIOS Controlled")!=std::string::npos);}
+    {reset_fixture();FANCONTROL f;f.SlimDialog=1;f.StayOnTop=0;f.State.FanCtrl=64;f.CurrentMode=2;
+     f.HandleData(false);assert(f.smart_calls==1&&fields[8100].find("Non Bios")!=std::string::npos);}
+    {reset_fixture();FANCONTROL f;have_shared=false;f.FanCommandPending=true;f.OnNewData(1);
+     assert(f.commands==std::vector<int>{1}&&shared.stateSeq==0);}
+    {reset_fixture();FANCONTROL f;shared.cmdSeq=1;shared.cmdMode=3;f.OnNewData(1);
+     assert(shared.ackSeq==1&&manual=="1"&&f.commands.empty());}
+    {reset_fixture();FANCONTROL f;shared.cmdSeq=1;shared.cmdMode=1;f.OnNewData(1);
+     assert(shared.ackSeq==1&&f.CurrentMode==1&&f.commands==std::vector<int>{128});}
+    {reset_fixture();FANCONTROL f;shared.cmdSeq=1;shared.cmdMode=9;f.OnNewData(1);
+     assert(shared.ackSeq==1&&f.CurrentMode==3&&f.commands.empty());}
+    {reset_fixture();FANCONTROL f;f.PreviousMode=1;manual="0X40";f.OnNewData(1);
+     assert(f.commands==std::vector<int>{64});}
+    {reset_fixture();FANCONTROL f;f.PreviousMode=2;manual="-1";f.OnNewData(1);
+     assert(f.commands.empty());}
+    {reset_fixture();FANCONTROL f;f.State.FanCtrl=64;manual="64";f.spun=false;f.OnNewData(1);
+     assert(f.commands.empty());}
+    {reset_fixture();FANCONTROL f;f.SingleFan=0;f.SmartLive.on=true;f.CurrentMode=2;f.OnNewData(1);
+     assert(f.smart_calls==1&&f.smart_live_calls==0);}
+    {reset_fixture();FANCONTROL f;f.hThread=0;published=tach_display::pack(2396,tach_display::Quality::Dual,1000);
+     f.OnNewData(0);assert(fields[8102]=="2396 ~1s"&&f.joint_fail==0);}
+    {reset_fixture();FANCONTROL f;wait_result=0xffffffff;f.OnNewData(1);
+     assert(f.temp_observes==0&&f.joint_ok==0&&published==0&&fields[8102]=="-- RPM");}
+    {reset_fixture();FANCONTROL f;g_clientMode=true;f.hThread=0;f.OnNewData(0);
+     assert(stale_calls==0&&f.commands.empty()&&f.joint_fail==0);}
+    for(int mode: {1,2,3}){
+     reset_fixture();FANCONTROL f;f.CurrentMode=mode;f.SmartLive.on=true;f.FanCommandPending=true;
+     f.OnNewData(0);assert(f.commands.size()==size_t(mode!=3));}
+    {reset_fixture();FANCONTROL f;f.CurrentMode=2;f.ActiveMode=0;f.SmartLive.on=true;f.OnNewData(0);
+     assert(f.commands.empty());}
+    {reset_fixture();FANCONTROL f;f.CurrentMode=2;f.SingleFan=0;f.SmartLive.on=true;f.OnNewData(0);
+     assert(f.commands.empty());}
+    {reset_fixture();FANCONTROL f;f.CurrentMode=2;f.SmartLive.on=true;f.restorePending=true;f.OnNewData(0);
+     assert(f.commands.empty());}
+    {reset_fixture();FANCONTROL f;f.CurrentMode=2;f.SmartLive.on=true;f.ReadErrorCount=3;f.OnNewData(0);
+     assert(f.commands==std::vector<int>{128}&&end_sessions==1);}
+    {reset_fixture();FANCONTROL f;f.SmartLive.on=true;f.restorePending=true;f.restoreGoodReads=1;
+     f.CpuMsrFrame={true,false,72,73,0,1900};f.OnNewData(1);assert(!f.restorePending);}
+    {reset_fixture();FANCONTROL f;f.SmartLive.on=true;f.restorePending=true;f.restoreGoodReads=1;
+     f.CpuPollEpoch=0;f.OnNewData(1);assert(f.restorePending&&f.restoreGoodReads==0);}
+    {reset_fixture();FANCONTROL f;f.restorePending=true;f.restoreGoodReads=1;f.restoreNotBefore=2500;
+     f.OnNewData(1);assert(f.restorePending&&f.restoreGoodReads==2);}
+    {reset_fixture();FANCONTROL f;f.QualifiedThermalActive=true;f.CpuMsrFrame={true,false,72,73,0,1900};
+     f.OnNewData(1);assert(f.CurrentMode==3);}
+    {reset_fixture();FANCONTROL f;f.QualifiedThermalActive=true;f.CpuMsrFrame={true,false,72,73,0,1900};
+     f.ThermalFault=true;f.OnNewData(1);assert(f.CurrentMode==2);}
+}
