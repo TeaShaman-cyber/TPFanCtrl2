@@ -25,6 +25,8 @@ static void child(const wchar_t* mode) {
         SharedState_PublishFloor(floor_display::pack(500,500,1000));
         assert(SharedState_ReadFloor()==0);
         assert(SharedState_QualifiedTachMode()==-1);
+        assert(SharedState()->tachSample1==PackTachSample(2395,TACH_FRESH_OBF));
+        SharedState_PublishTach(0x5c,9,0,0,true);
     } else {
         assert(SharedState_QualifiedTachMode()==(wcscmp(mode,L"disabled")==0?0:-1));
         assert(SharedState_ReadQualifiedTach()==0);
