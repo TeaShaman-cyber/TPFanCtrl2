@@ -1631,6 +1631,13 @@ void FANCONTROL::PullSharedState() {
 	if (!shared)
 		return;
 
+	// cmdSeq is monotonic for one shared mapping. A regression means the
+	// engine recreated/zeroed the mapping while this client stayed alive.
+	// Drop the old client command epoch so the next published engine state
+	// becomes authoritative instead of waiting for an impossible old ack.
+	if (shared->cmdSeq < this->LastCmdSeq)
+		this->LastCmdSeq = shared->cmdSeq;
+
 	// mirror engine log lines even when the state itself has not moved
 	const LONG ringmax = (LONG)ARRAYMAX(shared->traceLines);
 	LONG traceSeq = shared->traceSeq;
@@ -1659,8 +1666,10 @@ void FANCONTROL::PullSharedState() {
 		this->State.SensorName[i] = this->gSensorNames[i];
 	}
 
-	// follow the engine's mode once it has acted on everything we asked for
-	if (shared->ackSeq >= this->LastCmdSeq) {
+	// follow the engine's mode once it has acted on everything we asked for.
+	// A freshly recreated mapping has mode=0 until the first engine publish;
+	// never turn that transient zero into UI state.
+	if (shared->ackSeq >= this->LastCmdSeq && shared->mode >= 1 && shared->mode <= 3) {
 		if (shared->mode != this->CurrentModeFromDialog())
 			this->ModeToDialog(shared->mode);
 		this->IndSmartLevel = shared->smartLevel;
@@ -1676,6 +1685,15 @@ void FANCONTROL::SendCommand(int smart) {
 	FCSHARED* shared = SharedState();
 	if (!shared)
 		return;
+
+	// Never replay UI state from a previous engine generation. Resync first;
+	// if the engine has not published yet PullSharedState intentionally leaves
+	// the local mode alone and a later timer publication will complete resync.
+	if (shared->cmdSeq < this->LastCmdSeq) {
+		this->LastCmdSeq = shared->cmdSeq;
+		this->PullSharedState();
+		return;
+	}
 
 	::GetDlgItemText(this->hwndDialog, 8310, shared->cmdLevelText, sizeof(shared->cmdLevelText));
 
