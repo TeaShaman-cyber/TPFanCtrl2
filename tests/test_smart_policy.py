@@ -274,7 +274,7 @@ int main(){
     assert(f.SmartLiveControl()&&f.writes==1);
     g_clientMode=false;
     f.CpuMsrFrame.package=86;f.CpuMsrFrame.hottest=86;
-    assert(f.SmartLiveControl()&&f.requested==128&&f.writes==2);
+    assert(f.SmartLiveControl()&&f.requested==7&&f.writes==2);
     assert(f.message.find("reason=urgent_temperature")!=std::string::npos);
     assert(f.message.find("sensor0=42")!=std::string::npos);
     assert(f.message.find("selected=86")!=std::string::npos);

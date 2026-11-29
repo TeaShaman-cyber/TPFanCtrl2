@@ -15,7 +15,7 @@ int main(){
     assert(eval(5000,1,true,false,true).kind==Kind::Hold);
     assert(eval(6000,2,true,true,true).kind==Kind::Hold);
     assert(eval(7000,2,true,true,false).kind==Kind::Hold);
-    assert(eval(8000,2,false,true,true).kind==Kind::Firmware);
+    auto invalid_epoch=eval(8000,2,false,true,true); assert(invalid_epoch.kind==Kind::Level && invalid_epoch.level==7);
     // Each emergency path exposes the actual reason, not a generic thermal label.
     auto check=[&](uint64_t now, uint64_t sampled, int temp, bool valid,
                    bool epoch, bool ack, int level, Reason reason) {
@@ -26,7 +26,9 @@ int main(){
         frame.package=temp; frame.hottest=temp;
         DecisionInput input{};
         auto result=fresh.evaluate(now,frame,0,level,epoch,ack,true,&input);
-        assert(result.kind==Kind::Firmware && result.reason==reason);
+        const bool thermal = reason==Reason::UrgentTemperature || reason==Reason::InvalidInput;
+        assert(result.kind==(thermal?Kind::Level:Kind::Firmware) && result.reason==reason);
+        if (thermal) assert(result.level==7);
         assert(input.now==now && input.cpu_time==sampled && input.cpu_valid==valid);
         assert(input.epoch==epoch && input.acknowledged==ack && input.level==level);
         assert(input.selected==(input.valid?temp:0));
@@ -38,6 +40,29 @@ int main(){
     check(1000,1000,60,true,false,true,1,Reason::InvalidInput);
     check(1000,1000,60,true,true,false,1,Reason::UnconfirmedLevel);
     check(1000,1000,60,true,true,true,7,Reason::LevelOutsideCalibration);
+    // Fanless-first live policy keeps normal thermal control on-host.
+    // Level 0 is a real stopped-fan state; urgent/invalid thermal input
+    // escalates to host level 7 instead of handing control to firmware.
+    const char* fanless_cfg =
+        "100 6000 30000 2000 85 78 5000 2000 ; "
+        "60 0 76 0 78 2550 82 3050 84 3300 ; "
+        "0 0 1 2550 2 3050 3 3300";
+    Live fanless;
+    assert(fanless.configure(fanless_cfg));
+    cpu_msr::Frame ff{};
+    ff.valid=true; ff.time_ms=1000; ff.package=68; ff.hottest=69;
+    auto fa=fanless.evaluate(1000,ff,67,0,true,true,true);
+    assert(fa.kind==Kind::Hold);
+    ff.time_ms=2000; ff.package=85; ff.hottest=85;
+    fa=fanless.evaluate(2000,ff,84,0,true,true,true);
+    assert(fa.kind==Kind::Level && fa.level==7 && fa.reason==Reason::UrgentTemperature);
+
+    Live invalid_host;
+    assert(invalid_host.configure(fanless_cfg));
+    ff.valid=false; ff.time_ms=3000; ff.package=0; ff.hottest=0;
+    fa=invalid_host.evaluate(3000,ff,67,0,true,true,true);
+    assert(fa.kind==Kind::Level && fa.level==7 && fa.reason==Reason::InvalidInput);
+
     Live timed; assert(timed.configure(cfg));
     f.package=60; f.hottest=60; f.time_ms=1000;
     assert(timed.evaluate(1000,f,0,1,true,true,true).kind==Kind::Hold);

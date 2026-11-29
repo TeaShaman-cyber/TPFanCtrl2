@@ -25,7 +25,7 @@ public:
         seen_=true;
         Config c{};
         if(!parse_shadow_config(line,c))return false;
-        config_=c;policy_=Policy(c);enabled_=true;
+        config_=c;policy_=Policy(c, 7);enabled_=true; // thermal/MSR faults stay on-host at regulated level 7
         return true;
     }
     bool enabled() const {return enabled_;}
