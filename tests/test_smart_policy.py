@@ -174,11 +174,11 @@ struct FANCONTROL {
     main = r'''
 int main(){
     FANCONTROL f;
-    f.WorkThread(); assert(f.CpuMsr.opens==0 && f.CpuMsr.samples==0 && !f.CpuMsrFrame.valid);
+    assert(f.WorkThread()==1); assert(f.CpuMsr.opens==0 && f.CpuMsr.samples==0 && !f.CpuMsrFrame.valid);
     f.SmartMsrShadow=true;
     f.WorkThread(); assert(f.CpuMsr.opens==1 && f.CpuMsr.samples==1 && f.CpuMsrFrame.valid);
     f.WorkThread(); assert(f.CpuMsr.opens==1 && f.CpuMsr.samples==2);
-    f.ec_ok=0; f.WorkThread(); assert(!f.CpuMsrFrame.valid && f.CpuMsr.resets==1 && f.CpuMsr.samples==2);
+    f.ec_ok=0; assert(f.WorkThread()==0); assert(!f.CpuMsrFrame.valid && f.CpuMsr.resets==1 && f.CpuMsr.samples==2);
     f.ec_ok=1; ++f.CpuPollEpoch; f.WorkThread();
     assert(f.CpuMsr.closes==1 && f.CpuMsr.opens==2 && f.CpuMsr.samples==3 && f.CpuMsrFrame.valid);
     assert(posted==5);
@@ -457,7 +457,7 @@ int main(){
                     "-I", str(root / "fancontrol"), str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
     dispatch = (root / "fancontrol/fancontrol.cpp").read_text(encoding="utf-8-sig")
-    assert "joined = ::WaitForSingleObject(this->hThread, INFINITE) == WAIT_OBJECT_0;" in dispatch
+    assert "const DWORD wait = ::WaitForSingleObject(this->hThread, 0);" in dispatch
     assert "if (joined && !g_clientMode) this->ObserveEcTempGate(ok != 0);" in dispatch
 
 

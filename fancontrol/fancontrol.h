@@ -347,6 +347,7 @@ protected:
 	ULONG OnPowerBroadcast(WPARAM mp1, LPARAM mp2);
 	ULONG OnEndSession();
 	ULONG OnNewData(WPARAM mp1);
+	void PollTimerTick();
 	void CompleteSuccessfulPoll();
 	void HandleFailedPoll(bool joined);
 	ULONG OnTaskbarNotify(LPARAM mp2);
