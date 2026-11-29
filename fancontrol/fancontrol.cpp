@@ -1344,15 +1344,19 @@ ULONG FANCONTROL::OnNewData(WPARAM mp1) {
 	bool joined = false;
 	if (this->hThread) {
 		joined = ::WaitForSingleObject(this->hThread, INFINITE) == WAIT_OBJECT_0;
-		if (this->hThread)
-			::CloseHandle(this->hThread);
-		else {
-			this->Trace("Exception detected, closing to BIOS mode");
-			::SendMessage(this->hwndDialog, WM_ENDSESSION, 0, 0);
+		if (!joined) {
+			// The worker may still own State. Do not consume it or start another poll.
+			this->Trace("Worker wait failed; retaining handle and rejecting completion");
+			this->InvalidateTachDisplay();
+			this->RefreshTachDisplay();
+			return 0;
 		}
+		::CloseHandle(this->hThread);
 		this->hThread = 0;
 		this->SmartPoll.handler = GetTickCount64();
 	} else {
+		// Engine completion without an owned worker is a stale notification.
+		if (!g_clientMode) return 0;
 		this->SmartPoll.dispatch = 0;
 	}
 
@@ -1567,9 +1571,11 @@ ULONG FANCONTROL::OnTaskbarNotify(LPARAM mp2) {
 //  attempt graceful shutdown: set fan to BIOS, kill timers, dismiss dialog
 //-------------------------------------------------------------------------
 bool FANCONTROL::TryClose() {
-	// Wait for the work thread to terminate
-	if (this->hThread) {
-		::WaitForSingleObject(this->hThread, INFINITE);
+	// Do not access EC or dismiss the dialog without a confirmed join.
+	if (this->hThread && ::WaitForSingleObject(this->hThread, INFINITE) != WAIT_OBJECT_0) {
+		this->Trace("Worker wait failed; deferring close");
+		m_needClose = true;
+		return false;
 	}
 
 	bool abandoned = false;
@@ -1590,7 +1596,10 @@ bool FANCONTROL::TryClose() {
 		::KillTimer(this->hwndDialog, m_titleTimer);
 		::KillTimer(this->hwndDialog, m_iconTimer);
 		::KillTimer(this->hwndDialog, m_renewTimer);
-		BOOL CloHT = CloseHandle(this->hThread);
+		if (this->hThread) {
+			::CloseHandle(this->hThread);
+			this->hThread = 0;
+		}
 		this->Trace("Exiting ProcessDialog");
 		this->EcAccess.Unlock();
 		::PostMessage(this->hwndDialog, WM__DISMISSDLG, IDCANCEL, 0); // exit from ProcessDialog()

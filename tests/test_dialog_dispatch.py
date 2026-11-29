@@ -16,6 +16,7 @@ def test_dialog_dispatch(tmp_path):
         body(f,"bool FANCONTROL::HandleData(","\n//-------------------------------------------------------------------------")+"\n"+
         body(f,"void FANCONTROL::ObserveEcTachQuality(","void FANCONTROL::ObserveEcTempGate(")+"\n"+
         body(c,"ULONG FANCONTROL::OnNewData(","\n//-------------------------------------------------------------------------")+"\n"+
+        body(c,"bool FANCONTROL::TryClose(","\n//-------------------------------------------------------------------------")+"\n"+
         (root/"tests/dialog_dispatch_cases.inc").read_text())
     exe=tmp_path/"dispatch"
     subprocess.run(["g++","-std=c++17","-funsigned-char","-I",str(root/"fancontrol"),"-I",str(root/"tests"),str(cpp),"-o",str(exe)],check=True)

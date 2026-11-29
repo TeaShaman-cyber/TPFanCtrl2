@@ -12,6 +12,7 @@
 #include "smart_live.h"
 using LONG=int32_t;
 using ULONG=unsigned long;
+using BOOL=int;
 using WPARAM=uintptr_t;
 #include "sharedstate.h"
 
@@ -23,6 +24,7 @@ inline void strcat_s(char* d,size_t n,const char* s){assert(strlen(d)+strlen(s)<
 inline size_t strlen_s(const char* s,size_t n){return strnlen(s,n);}
 #define __min std::min
 #define __max std::max
+constexpr unsigned WM__DISMISSDLG=1029, IDCANCEL=2;
 constexpr unsigned INFINITE=0xffffffff, WAIT_OBJECT_0=0, WM_ENDSESSION=22, WM_COMMAND=273;
 bool g_clientMode=false;
 uint64_t tick=2000,published=0;
@@ -43,7 +45,8 @@ void InterlockedIncrement(volatile LONG* p){*p=*p+1;}
 uint64_t GetTickCount64(){return tick;}
 uint32_t GetTickCount(){return static_cast<uint32_t>(tick);}
 unsigned WaitForSingleObject(int,unsigned){return wait_result;}
-void CloseHandle(int){++closes;}
+BOOL CloseHandle(int h){assert(h!=0);++closes;return 1;}
+void KillTimer(int,int){}
 void Sleep(unsigned ms){tick+=ms;}
 void PostMessage(int,unsigned msg,int,int){if(msg==WM_COMMAND)++close_posts;}
 void SendMessage(int,unsigned msg,int,int){if(msg==WM_ENDSESSION)++end_sessions;}
@@ -61,6 +64,12 @@ struct FANCONTROL {
     } State;
     struct Offset {int offs=0,hystMin=-1,hystMax=-1;} SensorOffset[16];
     struct Resettable {bool on=false;int resets=0;void reset(){++resets;}bool enabled()const{return on;}} SmartLive,SmartShadow;
+    struct LockBase {bool available=true;int calls=0,unlocks=0;
+        bool LockImpl(int,bool* abandoned){++calls;*abandoned=false;return available;}
+        void Unlock(){++unlocks;}
+    };
+    struct FakeMutex : LockBase {bool Lock(int n,bool* a){return LockImpl(n,a);}} EcAccess;
+    int m_fanTimer=1,m_titleTimer=2,m_iconTimer=3,m_renewTimer=4;
     int hwndDialog=1,hThread=1,ReadErrorCount=0,MaxReadErrors=3;
     bool restorePending=false,isPowerSuspendState=false,m_needClose=false,lid=false;
     int restoreGoodReads=0,savedMode=3;
@@ -96,7 +105,7 @@ struct FANCONTROL {
     void ModeToDialog(int m){CurrentMode=m;}
     void SwitchSmartLevel(int n){IndSmartLevel=n;}
     bool LidHoldsMode()const{return lid;}
-    bool SetFan(const char*,int v){commands.push_back(v);return command_ok;}
+    bool SetFan(const char*,int v,bool final=false){(void)final;commands.push_back(v);return command_ok;}
     bool FanSpunUp()const{return spun;}
     void SmartControl(){++smart_calls;}
     bool SmartLiveControl(){++smart_live_calls;return true;}
@@ -114,6 +123,7 @@ struct FANCONTROL {
     void CompleteSuccessfulPoll();
     void HandleFailedPoll(bool);
     ULONG OnNewData(WPARAM);
+    bool TryClose();
     void ObserveEcTachQuality(bool);
     bool QualifiedTachDisplayEnabled()const;
     void RefreshTachDisplay();
