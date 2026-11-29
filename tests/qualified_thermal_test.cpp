@@ -3,7 +3,42 @@
 #include <cassert>
 using namespace ec_temp;
 using namespace smart_policy;
+// Independent scalar oracle for the original byte/readiness domain.
+static SlotAssessment reference_slot(const Slot& s) {
+    unsigned high=0, low=0;
+    if(s.a>=1 && s.a<=127) high=s.a;
+    if(s.b>=1 && s.b<=127) {
+        low=high;
+        if(s.b>high) high=s.b;
+        else low=s.b;
+    }
+    unsigned confirmed=0;
+    if(low && s.ready_a==1 && s.ready_b==1)
+        confirmed=high-low<=5?high:low;
+    const int c=static_cast<int>(confirmed>110?110:confirmed);
+    return {c,high>confirmed+5 && high>static_cast<unsigned>(c)?static_cast<int>(high):0};
+}
+
+static void exhaustive_slots() {
+    Slot slots[12]{};
+    for(unsigned a=0;a<256;++a) for(unsigned b=0;b<256;++b)
+        for(int ra=-1;ra<=1;++ra) for(int rb=-1;rb<=1;++rb) {
+            slots[0]={a,b,ra,rb};
+            auto expected=reference_slot(slots[0]);
+            auto actual=qualify_slots(slots,1);
+            assert(actual.confirmed==expected.confirmed && actual.disputed==expected.disputed);
+        }
+    slots[0]={127,127,1,1};
+    slots[11]={0,109,0,1};
+    auto aggregate=qualify_slots(slots,1u|(1u<<11));
+    assert(aggregate.confirmed==110 && aggregate.disputed==0);
+    aggregate=qualify_slots(slots,1u<<11);
+    assert(aggregate.confirmed==0 && aggregate.disputed==109);
+    assert(qualify_slots(slots,0).confirmed==0 && qualify_slots(slots,0).disputed==0);
+}
+
 int main() {
+    exhaustive_slots();
     // Exact observed symptom: CPU 65/64, EC0 66, legacy slot 6 spikes 96.
     Slot raw[12]{};
     raw[0]={66,66,1,1}; raw[6]={0,96,1,0};
