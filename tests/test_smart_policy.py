@@ -465,6 +465,10 @@ def test_ec_tach_quality_observer(tmp_path):
     end = source.index("void FANCONTROL::ObserveEcTempGate(", start)
     code = r'''
 #include "ec_tach_quality.h"
+#include "tach_display.h"
+uint64_t published=0;
+uint64_t SharedState_ReadQualifiedTach(){return published;}
+void SharedState_PublishQualifiedTach(uint64_t word){published=word;}
 #include "smart_live.h"
 #include <cassert>
 #include <cstdio>
@@ -486,7 +490,21 @@ int main(){
     FANCONTROL a; a.ObserveEcTachQuality(true);
     assert(a.msg.find("rpm=2510 delta=-1 source=A quality=single age=1000 epoch=1")!=std::string::npos);
     assert(!a.EcTachReport);
-    a.msg.clear();a.ObserveEcTachQuality(true);assert(a.msg.empty());
+    assert(tach_display::render(published,tick,0).quality==tach_display::Quality::Single);
+    assert(tach_display::render(published,tick,0).value==2510);
+    // A new joined successful poll may be excluded from bounded logging.
+    a.msg.clear();tick=3000;
+    a.EcTachFrame={2300,2700,{2523,1,1},{2524,1,1}};
+    a.SmartPoll={2200,2250,2750,2800,2900};
+    assert(!a.EcTachReport);
+    a.ObserveEcTachQuality(true);assert(a.msg.empty());
+    assert(tach_display::render(published,tick,0).quality==tach_display::Quality::Dual);
+    assert(tach_display::render(published,tick,0).value==2524);
+    assert(tach_display::render(published,tick,0).age==700);
+    // No successful frame, despite a completed worker: retain only stale history.
+    a.EcTachFrame={};a.ObserveEcTachQuality(false);assert(a.msg.empty());
+    assert(tach_display::render(published,tick,0).quality==tach_display::Quality::Stale);
+    tick=2000;
     FANCONTROL b; ++b.CpuEpoch;b.ObserveEcTachQuality(true);
     assert(b.msg.find("rpm=-1 delta=-1 source=- quality=stale")!=std::string::npos);
     FANCONTROL c;c.SmartPoll.dispatch=0;c.ObserveEcTachQuality(true);

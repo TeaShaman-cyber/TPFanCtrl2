@@ -124,6 +124,10 @@ protected:
 	bool EcTempReport = false;
 	ec_tach::Frame EcTachFrame{};
 	bool EcTachReport = false;
+	uint64_t TachDisplayCutoff = 0;
+	bool QualifiedTachDisplayEnabled() const;
+	void RefreshTachDisplay();
+	void InvalidateTachDisplay();
 	uint64_t JointPollSeq = 0;
 	bool FanCommandPending = false;
 	int PowerSuspendMode;

@@ -18,6 +18,7 @@
 #include "fancontrol.h"
 #include "taskbartexticon.h"
 #include "sharedstate.h"
+#include "tach_display.h"
 #include "portaccess.h"
 #include <vector>
 #include <string>
@@ -127,6 +128,7 @@ FANCONTROL::FANCONTROL(HINSTANCE hinstapp)
 	InitSensorNames();
 	InitSmartLevels();
 	this->ReadConfig("TPFanControl.ini");
+	if (!g_clientMode) SharedState_SetQualifiedTachEnabled(this->QualifiedTachDisplayEnabled());
 	InitDialogWindow();
 	HandleStartupDelay();
 	SubscribePowerEvents();
@@ -772,6 +774,7 @@ ULONG FANCONTROL::DlgProc(HWND hwnd, ULONG msg, WPARAM mp1, LPARAM mp2) {
 	case WM__S0EXIT:
 		this->NvmeMonitor.invalidate();
 		++this->CpuEpoch;
+		this->InvalidateTachDisplay();
 		this->SmartShadow.reset();
 		this->SmartLive.reset();
 		this->isModernS0State = false;
@@ -887,6 +890,7 @@ ULONG FANCONTROL::OnTimer(WPARAM timerId) {
 	}
 
 	case 2: { // update window title
+		this->RefreshTachDisplay();
 		if (this->CurrentMode == 3 && this->MaxTemp > this->ManModeExitInternal) {
 			this->ModeToDialog(2);
 			::PostMessage(this->hwndDialog, WM__GETDATA, 0, 0);
@@ -1250,6 +1254,7 @@ ULONG FANCONTROL::OnPowerBroadcast(WPARAM mp1, LPARAM mp2) {
 	if (mp1 == PBT_APMSUSPEND || mp1 == PBT_APMRESUMEAUTOMATIC) {
 		this->NvmeMonitor.invalidate();
 		++this->CpuEpoch;
+		this->InvalidateTachDisplay();
 		this->SmartShadow.reset();
 		this->SmartLive.reset();
 	}
@@ -1355,6 +1360,9 @@ ULONG FANCONTROL::OnNewData(WPARAM mp1) {
 	ULONG ok = mp1;  // equivalent of "ok = this->ReadEcStatus(&this->State);" via thread
 	if (joined && !g_clientMode) this->ObserveEcTempGate(ok != 0);
 	if (joined && !g_clientMode) this->ObserveEcTachQuality(ok != 0);
+	else if (!g_clientMode && !ok) SharedState_PublishQualifiedTach(tach_display::update(
+		SharedState_ReadQualifiedTach(),{-1,-1,'-',ec_tach::Quality::Unknown},0));
+	if (!ok) this->RefreshTachDisplay();
 
 	if (ok) {
 		this->ReadErrorCount = 0;
