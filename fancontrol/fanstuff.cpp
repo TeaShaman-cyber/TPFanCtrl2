@@ -351,7 +351,6 @@ void FANCONTROL::ExchangeDialogState() {
 }
 
 bool FANCONTROL::ApplyDialogControl(bool joined) {
-	char obuf[256] = "", manlevel[16] = "";
 	bool ok = 0;
 	const bool reconcile = this->FanCommandPending || (!SingleFan && State.FanCtrl != State.Fan2Ctrl);
 	if (this->CurrentMode != 2) {
@@ -370,25 +369,7 @@ bool FANCONTROL::ApplyDialogControl(bool joined) {
 	switch (this->CurrentMode) {
 
 	case 1: // BIOS
-		if (this->PreviousMode != this->CurrentMode) {
-			sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Change Mode from ");
-
-			if (this->PreviousMode == 1)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "BIOS->");
-			if (this->PreviousMode == 2)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Smart->");
-			if (this->PreviousMode == 3)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Manual->");
-
-			if (this->CurrentMode == 1)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "BIOS, setting fan speed");
-			if (this->CurrentMode == 2)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Smart, recalculate fan speed");
-			if (this->CurrentMode == 3)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Manual, setting fan speed");
-
-			this->Trace(obuf);
-		}
+		this->TraceDialogModeChange();
 
 		if (reconcile || static_cast<unsigned char>(this->State.FanCtrl) != 0x80)
 			ok = this->SetFan("BIOS", 0x80);
@@ -403,52 +384,9 @@ bool FANCONTROL::ApplyDialogControl(bool joined) {
 		break;
 
 	case 3: // Manual
-		if (this->PreviousMode != this->CurrentMode) {
-			sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Change Mode from ");
+		this->TraceDialogModeChange();
 
-			if (this->PreviousMode == 1)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "BIOS->");
-			if (this->PreviousMode == 2)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Smart->");
-			if (this->PreviousMode == 3)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Manual->");
-
-			if (this->CurrentMode == 1)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "BIOS, setting fan speed");
-			if (this->CurrentMode == 2)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Smart, recalculate fan speed");
-			if (this->CurrentMode == 3)
-				sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Manual, setting fan speed");
-
-			this->Trace(obuf);
-		}
-
-		if (SlimDialog)
-				::GetDlgItemText(this->hwndDialog, 8310, manlevel, sizeof(manlevel));
-			else
-				::GetWindowTextA(::GetDlgItem(this->hwndDialog, 8310), manlevel, sizeof(manlevel));
-
-		int speedVal;
-
-		if (manlevel[0] == 'x' && manlevel[1] == '\'') {
-			speedVal = strtol(manlevel + 2, NULL, 16);
-		} else if (manlevel[0] == '0' && (manlevel[1] == 'x' || manlevel[1] == 'X')) {
-			speedVal = strtol(manlevel, NULL, 16);
-		} else {
-			speedVal = strtol(manlevel, NULL, 0);
-		}
-
-		if (speedVal >= 0 && speedVal <= 255) {
-			// same staircase as smart mode: run 7 regulated until the fan is
-			// spun up, then disengage for the last few hundred rpm
-			if (speedVal == 64 && this->State.FanCtrl != 64 && !this->FanSpunUp())
-				speedVal = 7;
-
-			if (reconcile || static_cast<unsigned char>(this->State.FanCtrl) != speedVal)
-				ok = this->SetFan("Manual", speedVal);
-			else
-				ok = true;
-		}
+		ok = this->RunManualDialogControl(reconcile);
 
 		break;
 	}
@@ -467,6 +405,61 @@ bool FANCONTROL::ApplyDialogControl(bool joined) {
         if(exitManual || exitTemp>this->ManModeExitInternal) this->CurrentMode=2;
     }
 
+	return ok;
+}
+
+void FANCONTROL::TraceDialogModeChange() {
+	char obuf[256] = "";
+	if (this->PreviousMode != this->CurrentMode) {
+		sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Change Mode from ");
+
+		if (this->PreviousMode == 1)
+			sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "BIOS->");
+		if (this->PreviousMode == 2)
+			sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Smart->");
+		if (this->PreviousMode == 3)
+			sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Manual->");
+
+		if (this->CurrentMode == 1)
+			sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "BIOS, setting fan speed");
+		if (this->CurrentMode == 2)
+			sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Smart, recalculate fan speed");
+		if (this->CurrentMode == 3)
+			sprintf_s(obuf + strlen(obuf), sizeof(obuf) - strlen(obuf), "Manual, setting fan speed");
+
+		this->Trace(obuf);
+	}
+}
+
+bool FANCONTROL::RunManualDialogControl(bool reconcile) {
+	char manlevel[16] = "";
+	bool ok = 0;
+	if (SlimDialog)
+			::GetDlgItemText(this->hwndDialog, 8310, manlevel, sizeof(manlevel));
+		else
+			::GetWindowTextA(::GetDlgItem(this->hwndDialog, 8310), manlevel, sizeof(manlevel));
+
+	int speedVal;
+
+	if (manlevel[0] == 'x' && manlevel[1] == '\'') {
+		speedVal = strtol(manlevel + 2, NULL, 16);
+	} else if (manlevel[0] == '0' && (manlevel[1] == 'x' || manlevel[1] == 'X')) {
+		speedVal = strtol(manlevel, NULL, 16);
+	} else {
+		speedVal = strtol(manlevel, NULL, 0);
+	}
+
+	if (speedVal >= 0 && speedVal <= 255) {
+		// same staircase as smart mode: run 7 regulated until the fan is
+		// spun up, then disengage for the last few hundred rpm
+		if (speedVal == 64 && this->State.FanCtrl != 64 && !this->FanSpunUp())
+			speedVal = 7;
+
+		if (reconcile || static_cast<unsigned char>(this->State.FanCtrl) != speedVal)
+			ok = this->SetFan("Manual", speedVal);
+		else
+			ok = true;
+	}
 	return ok;
 }
 

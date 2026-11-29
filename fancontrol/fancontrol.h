@@ -277,6 +277,8 @@ protected:
 	void UpdateStatusDisplay();
 	void ExchangeDialogState();
 	bool ApplyDialogControl(bool joined);
+	void TraceDialogModeChange();
+	bool RunManualDialogControl(bool reconcile);
 
 	smart_policy::Shadow SmartShadow;
 	smart_policy::Live SmartLive;

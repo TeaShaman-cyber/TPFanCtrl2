@@ -109,6 +109,8 @@ struct FANCONTROL {
     void UpdateStatusDisplay();
     void ExchangeDialogState();
     bool ApplyDialogControl(bool);
+    void TraceDialogModeChange();
+    bool RunManualDialogControl(bool);
     void CompleteSuccessfulPoll();
     void HandleFailedPoll(bool);
     ULONG OnNewData(WPARAM);
