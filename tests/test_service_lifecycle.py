@@ -94,3 +94,46 @@ int main(){
     exe=tmp_path/"service"
     subprocess.run(["g++","-std=c++17","-pthread",str(cpp),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+
+
+def test_startup_delay_observes_stop(tmp_path):
+    root=Path(__file__).resolve().parents[1]
+    src=(root/"fancontrol/fancontrol.cpp").read_text(encoding="utf-8-sig")
+    a=src.index("void FANCONTROL::HandleStartupDelay()")
+    b=src.index("//-------------------------------------------------------------------------",a)
+    code=r'''
+#include <cassert>
+#include <cstdio>
+using DWORD=unsigned long;
+using BOOL=int;
+constexpr int TRUE=1,VER_MAJORVERSION=1,MB_ICONEXCLAMATION=1;
+bool g_clientMode=false,g_isService=true,stop=false;
+DWORD tick=1000;
+int sleeps=0,boxes=0;
+struct OSVERSIONINFOEX {size_t size;DWORD dwMajorVersion=0;};
+void VerifyVersionInfoA(OSVERSIONINFOEX*,int,int){}
+void MessageBox(void*,const char*,const char*,int){++boxes;}
+int PortAccess_InitMessageCount(){return 0;}
+const char* PortAccess_InitMessage(int){return "";}
+#define sprintf_s snprintf
+DWORD GetTickCount(){return tick;}
+bool ServiceStopRequested(){return stop;}
+void Sleep(int ms){tick+=ms;++sleeps;stop=true;}
+struct FANCONTROL {
+ int SecStartDelay=60,SecWinUptime=120,NoWaitMessage=1,Runs_as_service=1;
+ void Trace(const char*){}
+ void HandleStartupDelay();
+};
+'''
+    main=r'''
+int main(){
+ FANCONTROL f;f.HandleStartupDelay();assert(sleeps==1);
+ sleeps=0;tick=1000;stop=true;f.HandleStartupDelay();assert(sleeps==0);
+ f.NoWaitMessage=0;stop=false;f.HandleStartupDelay();assert(boxes==0);
+}
+'''
+    cpp=tmp_path/"delay.cpp"
+    cpp.write_text(code+src[a:b]+main)
+    exe=tmp_path/"delay"
+    subprocess.run(["g++","-std=c++17",str(cpp),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)

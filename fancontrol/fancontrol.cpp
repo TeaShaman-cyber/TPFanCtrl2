@@ -29,6 +29,7 @@
 #pragma comment(lib, "uuid.lib")
 
 extern bool g_clientMode;
+extern bool g_isService;
 extern bool ServiceStopRequested();
 extern HANDLE CreateSharedEvent(const char* name);
 
@@ -301,7 +302,7 @@ void FANCONTROL::HandleStartupDelay() {
 		sprintf_s(bufsec, sizeof(bufsec), "Delay startup to allow windows to settle, SecStartDelay= %d sec.", SecStartDelay);
 		this->Trace(bufsec);
 
-		if (!NoWaitMessage) {
+		if (!NoWaitMessage && !g_isService) {
 			sprintf_s(bufsec, sizeof(bufsec),
 				"TPFanControl delayed %d sec. after\nboot time (SecWinUptime= %d sec.)\n\nto prevent missing systray icons\nand communication errors between\nTPFanControl and embedded controller\n\n\nTo avoid this message box set\nNoWaitMessage=1 in TPFanControl.ini",
 				SecStartDelay, SecWinUptime);
@@ -316,7 +317,7 @@ void FANCONTROL::HandleStartupDelay() {
 		}
 
 		// sleep until start time + delay time
-		while ((DWORD)(tickCount + SecStartDelay * 1000) >= GetTickCount())
+		while (!ServiceStopRequested() && (DWORD)(tickCount + SecStartDelay * 1000) >= GetTickCount())
 			Sleep(200);
 	}
 }
@@ -757,6 +758,10 @@ ULONG FANCONTROL::DlgProc(HWND hwnd, ULONG msg, WPARAM mp1, LPARAM mp2) {
 		break;
 
 	case WM__GETDATA:
+		if (ServiceStopRequested()) {
+			TryClose();
+			break;
+		}
 		// a client has no port access, so it hands the change to the engine
 		if (g_clientMode)
 			this->SendCommand(-1);
