@@ -25,6 +25,13 @@ int main() {
     assert(strcmp(text,"--")==0);
     assert(pack(501,500,1000)==0);
     assert(pack(25,0,1000)==0);
+    assert(parse_receipt("R17F1 500 500 1000 10000\n",2000,11000)==w);
+    assert(parse_receipt("R17F1 25 500 1000 10000",2000,11000)==pack(25,500,1000));
+    assert(!parse_receipt("R17F1 unknown",2000,11000));
+    assert(!parse_receipt("R17F1 500 500 1000 10000",2000,99000));
+    assert(!parse_receipt("R17F1 500 500 1000 10000",2000,11000,1000));
+    assert(!parse_receipt("R17F1 500 500 1000 10000 extra",2000,11000));
+    assert(!parse_receipt("R17F1 501 500 1000 10000",2000,11000));
     format(text,sizeof(text),Fault,2000);
     assert(strcmp(text,"EC FAULT")==0);
     format(text,sizeof(text),0,2000);
@@ -83,4 +90,36 @@ int main(){
 """)
     exe=tmp_path/"quarantine"
     subprocess.run(["g++","-std=c++17","-include","initializer_list",str(src),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+
+
+def test_client_cannot_publish_mode_before_first_state(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    text=(root/"fancontrol/fancontrol.cpp").read_text()
+    start=text.index("void FANCONTROL::SendCommand(int smart) {")
+    end=text.index("\n}",start)+2
+    cpp=tmp_path/"client.cpp"
+    cpp.write_text(r'''
+#include <cassert>
+#include <cstring>
+struct FCSHARED {char cmdLevelText[16]{};int cmdSmart=0,cmdMode=0,cmdSeq=10;};
+FCSHARED s;
+FCSHARED* SharedState(){return &s;}
+int GetDlgItemText(int,int,char* out,unsigned){std::strcpy(out,"1");return 1;}
+int InterlockedIncrement(int* n){return ++*n;}
+struct FANCONTROL {
+ bool ClientReady=false;int hwndDialog=0,LastCmdSeq=0;
+ int CurrentModeFromDialog(){return 3;}
+ void SendCommand(int smart);
+};
+'''+text[start:end]+r'''
+int main(){
+ FANCONTROL f;f.SendCommand(-1);
+ assert(s.cmdSeq==10&&s.cmdMode==0&&s.cmdLevelText[0]==0);
+ f.ClientReady=true;f.SendCommand(-1);
+ assert(s.cmdSeq==11&&s.cmdMode==3&&std::strcmp(s.cmdLevelText,"1")==0);
+}
+''')
+    exe=tmp_path/"client"
+    subprocess.run(["g++","-std=c++17",str(cpp),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

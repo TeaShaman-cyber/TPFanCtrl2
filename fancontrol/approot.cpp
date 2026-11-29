@@ -104,6 +104,7 @@ int APIENTRY WinMain(HINSTANCE instance, HINSTANCE, LPSTR aArgs, int) {
     bool quiet = false;
     bool debug = false;
     bool run = false;
+    bool clientOnly = false;
 
     if (aArgs && *aArgs) {
         char *args = aArgs;
@@ -121,6 +122,8 @@ int APIENTRY WinMain(HINSTANCE instance, HINSTANCE, LPSTR aArgs, int) {
 				case 'D': debug = true; break;
 				case 's':
 				case 'S': run = true; break;
+                case 'c':
+                case 'C': clientOnly = true; break;
 				default: ShowHelp(); return -1;
                 }
                 ++args;
@@ -135,9 +138,12 @@ int APIENTRY WinMain(HINSTANCE instance, HINSTANCE, LPSTR aArgs, int) {
         }
     }
 
+    if(clientOnly && (run || install || uninstall || debug)) return -1;
+    if(clientOnly) g_clientMode=true;
+
     // Elevate only for what needs it: the port driver or the service. Decide
     // before taking the single instance lock, or the elevated copy collides with it.
-    if (!run && !IsElevated()) {
+    if (!clientOnly && !run && !IsElevated()) {
         bool elevate = install || uninstall;
 
         // a client of a running engine needs no rights at all
@@ -184,7 +190,7 @@ int APIENTRY WinMain(HINSTANCE instance, HINSTANCE, LPSTR aArgs, int) {
   }
 
     if (aArgs && *aArgs) {
-		if (debug) {
+		if (debug || clientOnly) {
 			WorkerThread(NULL);
 			return 0;
 		}
@@ -250,7 +256,7 @@ static void ClearRunAsAdminLayer(HKEY root) {
 }
 
 void ShowHelp() {
-    MessageBox(NULL, "Usage:\n\n-i Install service (runs as SYSTEM, no window)\n-u Uninstall service\n-q Quiet - Don't show possible error messages", "Usage", MB_OK);
+    MessageBox(NULL, "Usage:\n\n-i Install service (runs as SYSTEM, no window)\n-u Uninstall service\n-c Attach to existing engine only\n-q Quiet - Don't show possible error messages", "Usage", MB_OK);
 }
 
 DWORD InstallService(bool quiet) {
@@ -445,7 +451,7 @@ void WorkerThread(void *dummy) {
 	}
 
 	// hand over to the service if one is installed but stopped
-	if (!g_isService) {
+	if (!g_isService && !g_clientMode) {
 		StartTheService();
 
 		for (int i = 0; i < 60 && ServiceIsUp() && !SharedState_EngineRunning(); i++)
@@ -453,7 +459,7 @@ void WorkerThread(void *dummy) {
 	}
 
 	// the startup mutex is session local; session 0 and the user's session need a global one
-	HANDLE running = CreateSharedMutex("Global\\TPFanControl_Running");
+	HANDLE running = g_clientMode ? NULL : CreateSharedMutex("Global\\TPFanControl_Running");
 
 	if (running) {
 		DWORD wait = ::WaitForSingleObject(running, 0);

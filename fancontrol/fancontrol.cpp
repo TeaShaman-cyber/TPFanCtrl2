@@ -396,8 +396,9 @@ void FANCONTROL::SetupTaskbarAndTimers() {
 	::EnableWindow(::GetDlgItem(this->hwndDialog, 8302), this->ActiveMode);
 	::EnableWindow(::GetDlgItem(this->hwndDialog, 8310), this->ActiveMode);
 
-	// make it call HandleControl initially
-	::PostMessage(this->hwndDialog, WM__GETDATA, 0, 0);
+	// An attached client first follows the engine; never publish local INI defaults.
+	if (g_clientMode) this->PullSharedState();
+	else ::PostMessage(this->hwndDialog, WM__GETDATA, 0, 0);
 
 	m_fanTimer = ::SetTimer(this->hwndDialog, 1, this->Cycle * 1000, NULL);           // fan update
 	m_titleTimer = ::SetTimer(this->hwndDialog, 2, 500, NULL);                        // title update
@@ -415,6 +416,7 @@ void FANCONTROL::SetupTaskbarAndTimers() {
 //  destructor
 //-------------------------------------------------------------------------
 FANCONTROL::~FANCONTROL() {
+	if (R17UiProcess) CloseHandle(R17UiProcess);
 	if (this->hThread) {
 		::WaitForSingleObject(this->hThread, 2000);
 		this->hThread = NULL;
@@ -1129,6 +1131,8 @@ ULONG FANCONTROL::OnCommand(WPARAM mp1) {
 		return 0;
 
 	int cmd = LOWORD(mp1);
+	if(cmd==8105 && HIWORD(mp1)==BN_CLICKED){RequestFloorReading();return 0;}
+	if(g_clientMode && !ClientReady && cmd>=8300 && cmd<=8310)return 0;
 
 	if (cmd == 7001 || cmd == 7002) {
 		this->ShowAllFromDialog();
@@ -1711,6 +1715,17 @@ void FANCONTROL::PullSharedState() {
 		this->State.SensorName[i] = this->gSensorNames[i];
 	}
 
+    if(!ClientReady && shared->mode>=1 && shared->mode<=3 && shared->ackSeq>=shared->cmdSeq){
+        LastCmdSeq=shared->ackSeq;
+        ModeToDialog(shared->mode);
+        if(shared->mode==3){
+            char level[16];
+            sprintf_s(level,sizeof(level),"%u",static_cast<unsigned>(static_cast<unsigned char>(State.FanCtrl)));
+            SetDlgItemText(hwndDialog,8310,level);
+        }
+        ClientReady=true;
+    }
+
 	// follow the engine's mode once it has acted on everything we asked for
 	if (shared->ackSeq >= this->LastCmdSeq) {
 		if (shared->mode != this->CurrentModeFromDialog())
@@ -1725,6 +1740,7 @@ void FANCONTROL::PullSharedState() {
 //  client: hand the user's choice to the engine
 //-------------------------------------------------------------------------
 void FANCONTROL::SendCommand(int smart) {
+	if (!ClientReady) return;
 	FCSHARED* shared = SharedState();
 	if (!shared)
 		return;

@@ -134,6 +134,10 @@ protected:
 	bool QualifiedTachDisplayEnabled() const;
 	void RefreshTachDisplay();
 	void RefreshFloorDisplay();
+	void RequestFloorReading();
+	bool R17FloorUiEnabled=false;
+	HANDLE R17UiProcess=nullptr;
+	uint64_t R17UiCutoff=0;
 	void InvalidateTachDisplay();
 	uint64_t JointPollSeq = 0;
 	bool FanCommandPending = false;
@@ -214,6 +218,7 @@ protected:
 	HANDLE hLockS;
 	LONG LastCmdSeq;    // engine: last client command acted on
 	LONG LastStateSeq;  // client: last engine publication drawn
+	bool ClientReady=false; // do not send local INI defaults before first acknowledged engine state
 	LONG LastTraceSeq;  // client: last engine log line mirrored
 	BOOL Closing;
 	MUTEXSEM EcAccess;

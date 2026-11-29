@@ -33,9 +33,48 @@ constexpr auto TP_ECOFFSET_FAN_SWITCH = (char)0x31;
 constexpr auto TP_ECVALUE_SELFAN1	  = (char)0x0000;
 constexpr auto TP_ECVALUE_SELFAN2	  = (char)0x0001;
 
+namespace {
+uint64_t ReadFloorUiReceipt(uint64_t tick,uint64_t cutoff) {
+    HANDLE h=CreateFileW(L"D:\\theseus-hardware\\r17-floor-ui.txt",GENERIC_READ,
+        FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(h==INVALID_HANDLE_VALUE)return 0;
+    char buf[128]={};DWORD size=0;
+    const bool ok=ReadFile(h,buf,sizeof(buf)-1,&size,nullptr)!=0;
+    CloseHandle(h);
+    if(!ok || !size || size>=sizeof(buf)-1 || memchr(buf,0,size))return 0;
+    FILETIME ft;GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER utc;utc.LowPart=ft.dwLowDateTime;utc.HighPart=ft.dwHighDateTime;
+    if(utc.QuadPart<116444736000000000ULL)return 0;
+    return floor_display::parse_receipt(buf,tick,(utc.QuadPart-116444736000000000ULL)/10000ULL,cutoff);
+}
+}
+void FANCONTROL::RequestFloorReading() {
+    // Explicit operator action only. No autonomous helper, timer or elevation bypass.
+    if(!g_clientMode || !R17FloorUiEnabled || R17UiProcess)return;
+    R17UiCutoff=GetTickCount64();
+    SHELLEXECUTEINFOW launch={sizeof(launch)};
+    launch.fMask=SEE_MASK_NOCLOSEPROCESS;
+    launch.lpVerb=L"runas";
+    launch.lpFile=L"D:\\theseus-hardware\\venv\\Scripts\\pythonw.exe";
+    launch.lpParameters=L"\"E:\\local-lab-floor-on-demand\\tools\\thinkpad_fan\\r17_row_windows.py\" --sample --wait-ms 3000 --ui-status";
+    launch.nShow=SW_HIDE;
+    if(ShellExecuteExW(&launch))R17UiProcess=launch.hProcess;
+    RefreshFloorDisplay();
+}
 void FANCONTROL::RefreshFloorDisplay() {
     char text[64];
-    floor_display::format(text,sizeof(text),SharedState_ReadFloor(),GetTickCount64(),this->TachDisplayCutoff);
+    const auto now=GetTickCount64();
+    if(R17UiProcess && WaitForSingleObject(R17UiProcess,0)!=WAIT_TIMEOUT){
+        DWORD exitCode=1;
+        if(!GetExitCodeProcess(R17UiProcess,&exitCode) || exitCode)R17UiCutoff=now;
+        CloseHandle(R17UiProcess);R17UiProcess=nullptr;
+    }
+    EnableWindow(GetDlgItem(hwndDialog,8105),g_clientMode && R17FloorUiEnabled && !R17UiProcess);
+    if(R17UiProcess){SetDlgItemText(hwndDialog,8104,"Reading...");return;}
+    auto word=SharedState_ReadFloor();
+    const auto cutoff=R17UiCutoff>TachDisplayCutoff?R17UiCutoff:TachDisplayCutoff;
+    if(!word && g_clientMode && R17FloorUiEnabled)word=ReadFloorUiReceipt(now,cutoff);
+    floor_display::format(text,sizeof(text),word,now,cutoff);
     ::SetDlgItemText(this->hwndDialog,8104,text);
 }
 

@@ -52,6 +52,8 @@ FANCONTROL::ReadConfig(const char* configfile)
 	this->SmartLive = smart_policy::Live{};
 	this->SmartMsrShadow = false;
 	bool msrShadowSeen = false;
+	this->R17FloorUiEnabled=false;
+	bool r17UiSeen=false;
 	this->NvmeMonitorEnabled = false;
 	bool nvmeSeen = false;
 
@@ -85,6 +87,14 @@ FANCONTROL::ReadConfig(const char* configfile)
 				nvmeSeen = true;
 				continue;
 			}
+
+            if (_strnicmp(buf, "R17FloorUi=", 11) == 0) {
+                const char* value = buf + 11;
+                this->R17FloorUiEnabled = !r17UiSeen && value[0] == '1' &&
+                    value[1 + strspn(value + 1, " \t\r\n")] == 0;
+                r17UiSeen = true;
+                continue;
+            }
 
 			if (_strnicmp(buf, "SmartMsrShadow=", 15) == 0) {
 				const char* value = buf + 15;
