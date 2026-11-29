@@ -133,6 +133,7 @@ protected:
 	uint64_t TachDisplayCutoff = 0;
 	bool QualifiedTachDisplayEnabled() const;
 	void RefreshTachDisplay();
+	void RefreshFloorDisplay();
 	void InvalidateTachDisplay();
 	uint64_t JointPollSeq = 0;
 	bool FanCommandPending = false;
@@ -288,6 +289,10 @@ protected:
 	// Opt-in observer only. Worker publishes a frame before WM__NEWDATA;
 	// dialog consumes it after joining that worker.
 	bool SmartMsrShadow = false;
+	// Hardware activation deliberately unavailable until recovery is qualified.
+	bool R17FloorEnabled=false, R17FloorAdmitted=false, R17FloorInhibited=false;
+	uint64_t LastR17Floor=0;
+	void ObserveR17Floor();
 	cpu_msr::Reader CpuMsr;
 	cpu_msr::Frame CpuMsrFrame;
 	smart_policy::PollTiming SmartPoll{};

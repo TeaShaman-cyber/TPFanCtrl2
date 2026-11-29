@@ -19,6 +19,16 @@ static HANDLE s_map = NULL;
 static FCSHARED* s_view = NULL;
 static bool s_hasTachFields = false;
 static bool s_hasQualifiedFields = false;
+static bool s_hasFloorFields = false;
+
+uint64_t SharedState_ReadFloor() {
+    if (!s_view || !s_hasFloorFields || ::InterlockedCompareExchange(&s_view->floorVersion,0,0)!=1) return 0;
+    return static_cast<uint64_t>(::InterlockedCompareExchange64(&s_view->floorWord,0,0));
+}
+void SharedState_PublishFloor(uint64_t word) {
+    if (!s_view || !s_hasFloorFields || ::InterlockedCompareExchange(&s_view->floorVersion,0,0)!=1) return;
+    ::InterlockedExchange64(&s_view->floorWord,static_cast<int64_t>(word));
+}
 
 int SharedState_QualifiedTachMode() {
     if (!s_view || !s_hasQualifiedFields) return -1;
@@ -87,6 +97,8 @@ bool SharedState_Create() {
 	s_hasTachFields = true;
 	s_view->tachVersion = 1;
 	s_hasQualifiedFields = true;
+	s_hasFloorFields = true;
+	::InterlockedExchange(&s_view->floorVersion,1);
 	// The engine publishes its configured mode after ReadConfig.
 
 	return true;
@@ -98,6 +110,9 @@ bool SharedState_Attach() {
 		return false;
 
 	s_view = (FCSHARED*)::MapViewOfFile(s_map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(FCSHARED));
+	s_hasFloorFields = s_view != NULL;
+	if (!s_view)
+		s_view = (FCSHARED*)::MapViewOfFile(s_map, FILE_MAP_ALL_ACCESS, 0, 0, offsetof(FCSHARED, floorVersion));
 	s_hasQualifiedFields = s_view != NULL;
 	if (!s_view)
 		s_view = (FCSHARED*)::MapViewOfFile(s_map, FILE_MAP_ALL_ACCESS, 0, 0, offsetof(FCSHARED, qualifiedVersion));
@@ -126,6 +141,7 @@ bool SharedState_EngineRunning() {
 void SharedState_Close() {
 	s_hasTachFields = false;
 	s_hasQualifiedFields = false;
+	s_hasFloorFields = false;
 	if (s_view) {
 		::UnmapViewOfFile(s_view);
 		s_view = NULL;

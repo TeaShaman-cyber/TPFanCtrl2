@@ -60,6 +60,10 @@ struct FCSHARED {
 	// Optional qualified display suffix; version-1 tach offsets remain unchanged.
 	volatile LONG qualifiedVersion; // 0 unknown, 1 enabled, 2 disabled
 	alignas(8) volatile int64_t qualifiedTach;
+
+	// Optional floor display suffix; no previous offset changes.
+	volatile LONG floorVersion;
+	alignas(8) volatile int64_t floorWord;
 };
 
 bool SharedState_Create();   // engine side, fails if it cannot be created
@@ -79,5 +83,8 @@ int SharedState_QualifiedTachMode(); // -1 unknown/legacy, 0 disabled, 1 enabled
 void SharedState_SetQualifiedTachEnabled(bool enabled); // engine initialization only
 uint64_t SharedState_ReadQualifiedTach();
 void SharedState_PublishQualifiedTach(uint64_t word);
+
+uint64_t SharedState_ReadFloor();
+void SharedState_PublishFloor(uint64_t word);
 
 #endif // SHAREDSTATE_H

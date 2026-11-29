@@ -61,3 +61,23 @@ routing, client publication boundaries, command acknowledgements, sensor
 quarantine and manual exit. This is orchestration evidence, not real WinAPI
 scheduling, transport or thermal-policy correctness. See the advisory CRAP
 report for individual harness branch coverage; UNKNOWN stays UNKNOWN.
+
+### R17 floor GUI candidate (local-lab #289)
+
+The field PWM floor is present in all four native dialog resources. It is
+refreshed by the existing 500ms UI timer; the client never opens the EC.
+An optional IPC suffix contains one atomic floor/ceiling/tick word, preserving
+prior offsets and mapping compatibility. Display: 25/500, 500/500 MAX,
+old after 60s, -- after 120s or missing evidence; EC FAULT for uncertain
+transport. Only matching bounds from a completed dual observation with
+restored state qualify. No inferred floor from RPM.
+
+The candidate worker reuses the reviewed strict row56 transport after the
+normal poll and temperature measurement, max one attempted observation per
+60s, stable acknowledged level1, supported platform, durable crash marker.
+No additional process, timer or cloud traffic. Fault-injection tests verify
+both port operations are quarantined after a transport uncertainty; this
+does not establish safe BIOS handback or automatic recovery across restart.
+The hardware producer remains deliberately disabled (no config opt-in) in
+this draft until that safety boundary is qualified. Do not deploy as a
+working live monitor. No actual laptop I/O in the tests.

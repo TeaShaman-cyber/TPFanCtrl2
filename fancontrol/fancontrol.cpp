@@ -767,6 +767,7 @@ ULONG FANCONTROL::DlgProc(HWND hwnd, ULONG msg, WPARAM mp1, LPARAM mp2) {
 			this->SendCommand(-1);
 		else if (!this->hThread && !this->FinalSeen) {
 			this->CpuPollEpoch = this->CpuEpoch;
+			this->R17FloorAdmitted = !this->FanCommandPending && !this->restorePending && !this->isPowerSuspendState && !this->m_needClose;
 			this->SmartPoll = smart_policy::PollTiming{};
 			this->SmartPoll.dispatch = GetTickCount64();
 			++this->JointPollSeq;
@@ -893,6 +894,7 @@ ULONG FANCONTROL::OnTimer(WPARAM timerId) {
 
 	case 2: { // update window title
 		this->RefreshTachDisplay();
+		this->RefreshFloorDisplay();
 		if (this->CurrentMode == 3 && this->MaxTemp > this->ManModeExitInternal) {
 			this->ModeToDialog(2);
 			::PostMessage(this->hwndDialog, WM__GETDATA, 0, 0);
@@ -1859,7 +1861,7 @@ int FANCONTROL::WorkThread() {
 	// Separate signed MSR module; no EC mutex is held here.
 	// The observer is opt-in and never changes fan ownership.
 	this->CpuMsrFrame = cpu_msr::Frame{};
-	if ((this->SmartMsrShadow && this->SmartShadow.enabled()) || this->SmartLive.enabled()) {
+	if ((this->SmartMsrShadow && this->SmartShadow.enabled()) || this->SmartLive.enabled() || this->R17FloorEnabled) {
 		if (this->CpuWorkerEpoch != this->CpuPollEpoch) {
 			this->CpuMsr.close();
 			this->CpuMsrAttempted = false;
@@ -1876,6 +1878,7 @@ int FANCONTROL::WorkThread() {
 		}
 	}
 
+	if (ok) this->ObserveR17Floor();
 	this->SmartPoll.done = GetTickCount64();
 	::PostMessage(this->hwndDialog, WM__NEWDATA, 0, 0);
 

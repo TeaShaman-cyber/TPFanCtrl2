@@ -38,6 +38,7 @@ const char* PortAccess_BackendName(void);
 bool PortAccess_AllowsPort(USHORT port);
 
 // Checked transport for EC mailbox transactions; legacy helpers remain for extended sensors.
+void PortAccess_InhibitEc();
 bool PortAccess_TryReadByte(USHORT port, UCHAR& value);
 bool PortAccess_TryWriteByte(USHORT port, UCHAR value);
 UCHAR PortAccess_ReadByte(USHORT port);

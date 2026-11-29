@@ -280,6 +280,8 @@
     <ClInclude Include="portaccess.h" />
     <ClInclude Include="res\resource.h" />
     <ClInclude Include="sharedstate.h" />
+    <ClInclude Include="floor_display.h" />
+    <ClInclude Include="r17_floor.h" />
     <ClInclude Include="nvme_thermal.h" />
     <ClInclude Include="nvme_monitor.h" />
     <ClInclude Include="cpu_msr.h" />

@@ -21,6 +21,7 @@
 #include "portaccess.h"
 #include "sharedstate.h"
 #include "tach_display.h"
+#include "floor_display.h"
 
 extern bool g_clientMode;
 
@@ -31,6 +32,12 @@ constexpr auto TP_ECOFFSET_TEMP1	  = (char)0xC0;	 // 4 temp sensor bytes from he
 constexpr auto TP_ECOFFSET_FAN_SWITCH = (char)0x31;
 constexpr auto TP_ECVALUE_SELFAN1	  = (char)0x0000;
 constexpr auto TP_ECVALUE_SELFAN2	  = (char)0x0001;
+
+void FANCONTROL::RefreshFloorDisplay() {
+    char text[64];
+    floor_display::format(text,sizeof(text),SharedState_ReadFloor(),GetTickCount64(),this->TachDisplayCutoff);
+    ::SetDlgItemText(this->hwndDialog,8104,text);
+}
 
 // Display-only helpers, called on the dialog thread.
 bool FANCONTROL::QualifiedTachDisplayEnabled() const {
