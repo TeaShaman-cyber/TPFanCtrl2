@@ -7,6 +7,7 @@
 // the retry window covers drivers that come up late during boot
 static bool OpenPortDriver() {
     for (int i = 0; i < 180; i++) {
+        if (ServiceStopRequested()) return false;
         if (PortAccess_Open())
             return true;
 
@@ -362,74 +363,58 @@ HANDLE CreateSharedEvent(const char* name) {
 }
 
 VOID WINAPI ServiceMain(DWORD aArgc, LPTSTR* aArgv) {
+    g_serviceStopRequested.store(false);
     g_SvcHandle = RegisterServiceCtrlHandlerEx(g_ServiceName, Handler, NULL);
+    if (!g_SvcHandle)
+        return;
 
-    g_SvcStatus.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
-    g_SvcStatus.dwCurrentState = SERVICE_START_PENDING;
-    g_SvcStatus.dwControlsAccepted = SERVICE_ACCEPT_STOP;
-    g_SvcStatus.dwWin32ExitCode = NO_ERROR;
-    g_SvcStatus.dwServiceSpecificExitCode = NO_ERROR;
-    g_SvcStatus.dwCheckPoint = 0;
-    g_SvcStatus.dwWaitHint = 0;
-    SetServiceStatus(g_SvcHandle, &g_SvcStatus);
+    {
+        std::lock_guard<std::mutex> guard(g_serviceStatusMutex);
+        g_SvcStatus.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+        g_SvcStatus.dwCurrentState = SERVICE_START_PENDING;
+        g_SvcStatus.dwControlsAccepted = 0;
+        g_SvcStatus.dwWin32ExitCode = NO_ERROR;
+        g_SvcStatus.dwServiceSpecificExitCode = NO_ERROR;
+        g_SvcStatus.dwCheckPoint = 0;
+        g_SvcStatus.dwWaitHint = 0;
+        SetServiceStatus(g_SvcHandle, &g_SvcStatus);
 
-    g_SvcStatus.dwCurrentState = SERVICE_RUNNING;
-    SetServiceStatus(g_SvcHandle, &g_SvcStatus);
+        g_SvcStatus.dwCurrentState = SERVICE_RUNNING;
+        g_SvcStatus.dwControlsAccepted = SERVICE_ACCEPT_STOP;
+        SetServiceStatus(g_SvcHandle, &g_SvcStatus);
+    }
 
-    // One context, SYSTEM, for as long as the service runs. Nothing is
-    // started in anyone's session, so there is never a second one.
-    StartWorkerThread();
+    // ServiceMain owns the dialog/engine lifetime. The control handler only
+    // requests a stop; it never joins or destroys an engine thread.
+    WorkerThread(NULL);
 
-    return;
+    {
+        std::lock_guard<std::mutex> guard(g_serviceStatusMutex);
+        g_SvcStatus.dwCurrentState = SERVICE_STOPPED;
+        g_SvcStatus.dwControlsAccepted = 0;
+        g_SvcStatus.dwWaitHint = 0;
+        g_SvcStatus.dwCheckPoint = 0;
+        SetServiceStatus(g_SvcHandle, &g_SvcStatus);
+    }
 }
 
 DWORD WINAPI Handler(DWORD fdwControl, DWORD evtType, LPVOID evtData, LPVOID ctx) {
-    switch(fdwControl) {
-       case SERVICE_CONTROL_STOP:
+    if (fdwControl == SERVICE_CONTROL_STOP) {
+        std::lock_guard<std::mutex> guard(g_serviceStatusMutex);
+        if (g_SvcStatus.dwCurrentState == SERVICE_RUNNING) {
             g_SvcStatus.dwCurrentState = SERVICE_STOP_PENDING;
+            g_SvcStatus.dwControlsAccepted = 0;
             g_SvcStatus.dwWaitHint = 20000;
+            g_SvcStatus.dwCheckPoint = 1;
             SetServiceStatus(g_SvcHandle, &g_SvcStatus);
-
-            StopWorkerThread();
-                
-            g_SvcStatus.dwCurrentState = SERVICE_STOPPED;
-            g_SvcStatus.dwWaitHint = 0;
-            SetServiceStatus(g_SvcHandle, &g_SvcStatus);
-
-            break;
-
-        default:
-            break;
+            g_serviceStopRequested.store(true);
+        }
     }
-
     return NO_ERROR;
 }
 
-// _beginthreadex, so the handle stays ours across a start/stop handover
-static unsigned __stdcall WorkerThreadEx(void* p) {
-    WorkerThread(p);
-    return 0;
-}
-
-void StartWorkerThread() {
-    if (!g_workerThread)
-        g_workerThread = (HANDLE)_beginthreadex(NULL, 0, WorkerThreadEx, NULL, 0, NULL);
-}
-
-bool StopWorkerThread() {
-    if (!g_workerThread)
-        return true;
-
-    ::PostMessage(g_dialogWnd, WM_COMMAND, 5020, 0);
-
-    // bounded, it may still be waiting for the port driver and have no window yet
-	if (::WaitForSingleObject(g_workerThread, 15000) != WAIT_OBJECT_0)
-        return false;
-
-	::CloseHandle(g_workerThread);
-    g_workerThread = NULL;
-
-    return true;
+bool ServiceStopRequested() {
+    return g_serviceStopRequested.load();
 }
 
 void WorkerThread(void *dummy) {
@@ -478,11 +463,7 @@ void WorkerThread(void *dummy) {
 			running = NULL;
 
 			// a service with nothing to show and no fan to drive just leaves
-			if (g_isService) {
-				g_SvcStatus.dwCurrentState = SERVICE_STOPPED;
-				::SetServiceStatus(g_SvcHandle, &g_SvcStatus);
-				return;
-			}
+			if (g_isService) return;
 
 			// come up as a client of the owner: no backend, so no fan writes
 			g_clientMode = true;
@@ -515,14 +496,9 @@ void WorkerThread(void *dummy) {
 		running = NULL;
 	}
 
-	if (ready) {
+	if (ready && !ServiceStopRequested()) {
 		FANCONTROL fc(hInstApp);
-
-        g_dialogWnd = fc.GetDialogWnd();
-
 		fc.ProcessDialog();
-
-		::PostMessage(g_dialogWnd, WM_COMMAND, 5020, 0);
 	}
 	else if (g_clientMode) {
 		// the engine went away between deciding to attach to it and doing so
@@ -551,12 +527,6 @@ void WorkerThread(void *dummy) {
 	if (running) {
 		::ReleaseMutex(running);
 		::CloseHandle(running);
-	}
-
-	// the worker can end on its own, so report STOPPED or the service cannot restart
-	if (g_isService && g_SvcHandle && g_SvcStatus.dwCurrentState != SERVICE_STOPPED) {
-		g_SvcStatus.dwCurrentState = SERVICE_STOPPED;
-		::SetServiceStatus(g_SvcHandle, &g_SvcStatus);
 	}
 }
 
