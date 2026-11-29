@@ -209,10 +209,14 @@ public:
 		const auto& steps = config_.calibration;
 		const double target = target_rpm(config_, s.temperature);
 		int direction = 0;
-		if (i+1 < steps.size() &&
-		    target > steps[i].rpm + (steps[i+1].rpm-steps[i].rpm)/2 + config_.hysteresis)
-			direction = 1;
-		else if (i && target < steps[i-1].rpm + (steps[i].rpm-steps[i-1].rpm)/2 - config_.hysteresis)
+		if (i+1 < steps.size()) {
+			const double rise_mid = steps[i].rpm + (steps[i+1].rpm-steps[i].rpm)/2;
+			if (target > rise_mid + config_.hysteresis ||
+			    (direction_ > 0 && target >= rise_mid - config_.hysteresis))
+				direction = 1;
+		}
+		if (!direction && i &&
+		    target < steps[i-1].rpm + (steps[i].rpm-steps[i-1].rpm)/2 - config_.hysteresis)
 			direction = -1;
 		if (direction < 0 && s.level == 1 && steps.front().level == 0 &&
 		    s.temperature >= config_.recover)
