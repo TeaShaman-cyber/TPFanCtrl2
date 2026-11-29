@@ -29,6 +29,7 @@
 #pragma comment(lib, "uuid.lib")
 
 extern bool g_clientMode;
+extern bool ServiceStopRequested();
 extern HANDLE CreateSharedEvent(const char* name);
 
 DEFINE_GUID(GUID_LIDSWITCH_STATE_CHANGE,
@@ -863,6 +864,11 @@ ULONG FANCONTROL::OnHotKey(WPARAM mp1) {
 //-------------------------------------------------------------------------
 ULONG FANCONTROL::OnTimer(WPARAM timerId) {
 	this->DrainTrace();
+	// Retry an acknowledged SCM request even if no poll completion arrives.
+	if (ServiceStopRequested()) {
+		TryClose();
+		return 0;
+	}
 	// an outside shutdown request, taken through TryClose so the BIOS gets the fan back
 	static HANDLE closeEvent = CreateSharedEvent("Global\\TPFanControl_Close");
 	if (closeEvent && ::WaitForSingleObject(closeEvent, 0) == WAIT_OBJECT_0) {
