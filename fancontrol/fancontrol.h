@@ -271,6 +271,14 @@ protected:
 	bool SelectFan(char fan);
 
 	bool HandleData(bool joined);
+	void ComputeDisplayedMaximum();
+	void UpdateFanDisplay();
+	void UpdateSensorDisplay();
+	void UpdateStatusDisplay();
+	void ExchangeDialogState();
+	bool ApplyDialogControl(bool joined);
+	void TraceDialogModeChange();
+	bool RunManualDialogControl(bool reconcile);
 
 	smart_policy::Shadow SmartShadow;
 	smart_policy::Live SmartLive;
@@ -339,6 +347,8 @@ protected:
 	ULONG OnPowerBroadcast(WPARAM mp1, LPARAM mp2);
 	ULONG OnEndSession();
 	ULONG OnNewData(WPARAM mp1);
+	void CompleteSuccessfulPoll();
+	void HandleFailedPoll(bool joined);
 	ULONG OnTaskbarNotify(LPARAM mp2);
 
 	// Shared helpers

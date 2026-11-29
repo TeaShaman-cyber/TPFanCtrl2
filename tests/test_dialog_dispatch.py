@@ -19,4 +19,9 @@ def test_dialog_dispatch(tmp_path):
         (root/"tests/dialog_dispatch_cases.inc").read_text())
     exe=tmp_path/"dispatch"
     subprocess.run(["g++","-std=c++17","-funsigned-char","-I",str(root/"fancontrol"),"-I",str(root/"tests"),str(cpp),"-o",str(exe)],check=True)
-    subprocess.run([str(exe)],check=True)
+    # Frozen characterization from the pre-extraction source 7588447.
+    # Windows API is faked; this is a behavior comparison, not timing proof.
+    import hashlib
+    result = subprocess.run([str(exe)], check=True, capture_output=True)
+    assert result.stdout.count(b"STATE ") == 288
+    assert hashlib.sha256(result.stdout).hexdigest() == "f43fa3d1eae8a26eab78903c269ecabeb420f6681021fa20c5150cbfffb7ba1c"

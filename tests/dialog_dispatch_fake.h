@@ -103,6 +103,16 @@ struct FANCONTROL {
     void ObserveSmartShadow(){++smart_shadow_calls;}
     void LogJointPoll(bool ok,uint64_t,int,int,bool,int,bool){if(ok)++joint_ok;else ++joint_fail;}
     bool HandleData(bool);
+    void ComputeDisplayedMaximum();
+    void UpdateFanDisplay();
+    void UpdateSensorDisplay();
+    void UpdateStatusDisplay();
+    void ExchangeDialogState();
+    bool ApplyDialogControl(bool);
+    void TraceDialogModeChange();
+    bool RunManualDialogControl(bool);
+    void CompleteSuccessfulPoll();
+    void HandleFailedPoll(bool);
     ULONG OnNewData(WPARAM);
     void ObserveEcTachQuality(bool);
     bool QualifiedTachDisplayEnabled()const;

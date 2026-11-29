@@ -337,8 +337,8 @@ int main(){
 def test_live_read_failure_attempts_immediate_handback(tmp_path):
     root = Path(__file__).resolve().parents[1]
     source = (root / "fancontrol/fancontrol.cpp").read_text(encoding="utf-8-sig")
-    block = source.split("ULONG FANCONTROL::OnNewData(WPARAM mp1)", 1)[1]
-    block = block.split("else {\n\t\tthis->SmartShadow.reset();", 1)[1].split("\n\treturn 0;", 1)[0]
+    block = source.split("void FANCONTROL::HandleFailedPoll(bool joined) {", 1)[1]
+    block = block.split("\n}\n", 1)[0]
     harness = r'''
 #include <cassert>
 #include <cstdio>
@@ -362,7 +362,7 @@ struct Controller {
         assert(!good && now==123 && mode==-1 && level==-1 && !ack && ec==-1 && !cmd);
         ++records;
     }
-    void fail(){bool ok=false; bool joined=true; if(false){} else {this->SmartShadow.reset();
+    void fail(){using ULONG=unsigned long; bool joined=true;
 '''
     main = r'''
     }
