@@ -122,4 +122,29 @@ int main(){
      f.EcTelemetryWaitMs=-1;f.OnNewData(1);assert(fields[8102]=="2395 RPM");}
     {reset_fixture();FANCONTROL f;g_clientMode=true;f.hThread=0;engine_tach_mode=-1;
      f.OnNewData(1);assert(fields[8102]=="-- RPM");}
+
+    // Fixed characterization matrix: capture observable results, not call layout.
+    for(int mode:{1,2,3})for(int prev:{1,2,3})
+    for(int slim:{0,1})for(int fahrenheit:{0,1})for(int client:{0,1})
+    for(int pending:{0,1})for(int ok:{0,1}) {
+        reset_fixture();FANCONTROL f;
+        g_clientMode=client;f.CurrentMode=mode;f.PreviousMode=prev;
+        f.SlimDialog=slim;f.Fahrenheit=fahrenheit;f.FanCommandPending=pending;
+        f.SmartLive.on=true;f.restorePending=(prev==2);f.restoreGoodReads=1;
+        f.State.Sensors[1]=char(72);f.State.Sensors[2]=char(128);
+        f.ShowAll=1;f.State.FanCtrl=char(mode==1?128:2);manual="0x40";
+        f.spun=(prev!=1);f.OnNewData(ok);
+        if(client)assert(f.commands.empty());
+        printf("STATE %d%d%d%d%d%d%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %llu",
+            mode,prev,slim,fahrenheit,client,pending,ok,
+            f.CurrentMode,f.PreviousMode,f.MaxTemp,f.iMaxTemp,f.icontemp,
+            f.fan1speed,f.fan2speed,f.ReadErrorCount,f.restoreGoodReads,int(f.restorePending),
+            f.savedMode,f.SmartLive.resets,f.SmartShadow.resets,int(shared.stateSeq),
+            static_cast<unsigned long long>(published));
+        for(int v:f.commands)printf(" cmd=%d",v);
+        for(auto& item:fields)printf(" field%d=%s",item.first,item.second.c_str());
+        for(auto& trace:f.traces)printf(" trace=%s",trace.c_str());
+        printf(" title=%s csv=%s joint=%d/%d sleep=%llu\n",f.Title2,f.CurrentStatuscsv,
+            f.joint_ok,f.joint_fail,static_cast<unsigned long long>(tick));
+    }
 }

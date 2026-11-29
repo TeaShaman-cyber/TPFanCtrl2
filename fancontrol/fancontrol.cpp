@@ -1368,70 +1368,79 @@ ULONG FANCONTROL::OnNewData(WPARAM mp1) {
 		this->ReadErrorCount = 0;
 		this->HandleData(joined);
 
-		if (this->restorePending) {
-			int recoveryTemp=0;
-			const bool recoveryValid = this->SmartLive.enabled() && this->SingleFan
-				? this->CpuPollEpoch == this->CpuEpoch &&
-				  cpu_msr::shadow_temperature(this->CpuMsrFrame,GetTickCount64(),this->MaxTemp,recoveryTemp)
-				: this->MaxTemp > 0 && this->MaxTemp <= 110;
-			if (recoveryValid)
-				this->restoreGoodReads++;
-			else
-				this->restoreGoodReads = 0;
-
-			if (this->restoreGoodReads >= 2 && !this->LidHoldsMode()
-				&& (LONG)(::GetTickCount() - this->restoreNotBefore) >= 0) {
-				this->ModeToDialog(this->savedMode);
-				this->savedMode = -1;
-				this->restorePending = false;
-				this->Trace("Restored saved mode");
-			}
-		}
-
-		if (m_needClose) {
-			this->Trace("Program needs to be closed, changing to BIOS mode");
-			::Sleep(1000);
-			::PostMessage(this->hwndDialog, WM_COMMAND, 5020, 0);
-			::SendMessage(this->hwndDialog, WM_ENDSESSION, 0, 0);
-			m_needClose = false;
-		}
+		this->CompleteSuccessfulPoll();
 	}
 	else {
-		this->SmartShadow.reset();
-		this->SmartLive.reset();
-		char buf[1024];
-		if (!g_clientMode)
-			SharedState_MarkTachStale();
-		sprintf_s(buf, sizeof(buf), "Warning: can't read Status, read error count = %d", this->ReadErrorCount);
-		this->Trace(buf);
-		sprintf_s(buf, sizeof(buf), "We will close to BIOS-Mode after %d consecutive read errors", this->MaxReadErrors);
-		this->Trace(buf);
-		this->ReadErrorCount++;
-
-		// An active Smart policy may have stopped the fan. Do not wait for
-		// the legacy error budget before attempting to return control.
-		if (!g_clientMode && this->ActiveMode && this->SingleFan &&
-		    this->SmartLive.enabled() && !this->isPowerSuspendState &&
-		    !this->restorePending && this->ReadErrorCount <= this->MaxReadErrors &&
-		    (this->CurrentMode == 2 || (this->CurrentMode == 1 && this->FanCommandPending))) {
-			this->ModeToDialog(1);
-			this->SetFan("SmartLive EC read failure", 0x80);
-		}
-
-		// after so many consecutive read errors, try to switch back to bios mode
-		if (this->ReadErrorCount > this->MaxReadErrors) {
-			this->ModeToDialog(1);
-			ok = this->SetFan("Max. Errors", 0x80);
-			if (ok) {
-				this->Trace("Set to BIOS Mode, to many consecutive read errors");
-				::Sleep(2000);
-				::SendMessage(this->hwndDialog, WM_ENDSESSION, 0, 0);
-			}
-		}
-		if (joined && !g_clientMode) this->LogJointPoll(false, this->SmartPoll.handler, -1, -1, false, -1, false);
+		this->HandleFailedPoll(joined);
 	}
 
 	return 0;
+}
+
+void FANCONTROL::CompleteSuccessfulPoll() {
+	if (this->restorePending) {
+		int recoveryTemp=0;
+		const bool recoveryValid = this->SmartLive.enabled() && this->SingleFan
+			? this->CpuPollEpoch == this->CpuEpoch &&
+			  cpu_msr::shadow_temperature(this->CpuMsrFrame,GetTickCount64(),this->MaxTemp,recoveryTemp)
+			: this->MaxTemp > 0 && this->MaxTemp <= 110;
+		if (recoveryValid)
+			this->restoreGoodReads++;
+		else
+			this->restoreGoodReads = 0;
+
+		if (this->restoreGoodReads >= 2 && !this->LidHoldsMode()
+			&& (LONG)(::GetTickCount() - this->restoreNotBefore) >= 0) {
+			this->ModeToDialog(this->savedMode);
+			this->savedMode = -1;
+			this->restorePending = false;
+			this->Trace("Restored saved mode");
+		}
+	}
+
+	if (m_needClose) {
+		this->Trace("Program needs to be closed, changing to BIOS mode");
+		::Sleep(1000);
+		::PostMessage(this->hwndDialog, WM_COMMAND, 5020, 0);
+		::SendMessage(this->hwndDialog, WM_ENDSESSION, 0, 0);
+		m_needClose = false;
+	}
+}
+
+void FANCONTROL::HandleFailedPoll(bool joined) {
+	ULONG ok = 0;
+	this->SmartShadow.reset();
+	this->SmartLive.reset();
+	char buf[1024];
+	if (!g_clientMode)
+		SharedState_MarkTachStale();
+	sprintf_s(buf, sizeof(buf), "Warning: can't read Status, read error count = %d", this->ReadErrorCount);
+	this->Trace(buf);
+	sprintf_s(buf, sizeof(buf), "We will close to BIOS-Mode after %d consecutive read errors", this->MaxReadErrors);
+	this->Trace(buf);
+	this->ReadErrorCount++;
+
+	// An active Smart policy may have stopped the fan. Do not wait for
+	// the legacy error budget before attempting to return control.
+	if (!g_clientMode && this->ActiveMode && this->SingleFan &&
+	    this->SmartLive.enabled() && !this->isPowerSuspendState &&
+	    !this->restorePending && this->ReadErrorCount <= this->MaxReadErrors &&
+	    (this->CurrentMode == 2 || (this->CurrentMode == 1 && this->FanCommandPending))) {
+		this->ModeToDialog(1);
+		this->SetFan("SmartLive EC read failure", 0x80);
+	}
+
+	// after so many consecutive read errors, try to switch back to bios mode
+	if (this->ReadErrorCount > this->MaxReadErrors) {
+		this->ModeToDialog(1);
+		ok = this->SetFan("Max. Errors", 0x80);
+		if (ok) {
+			this->Trace("Set to BIOS Mode, to many consecutive read errors");
+			::Sleep(2000);
+			::SendMessage(this->hwndDialog, WM_ENDSESSION, 0, 0);
+		}
+	}
+	if (joined && !g_clientMode) this->LogJointPoll(false, this->SmartPoll.handler, -1, -1, false, -1, false);
 }
 
 //-------------------------------------------------------------------------
