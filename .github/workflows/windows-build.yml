@@ -76,6 +76,9 @@ jobs:
           ref: 0ae4893ea16f5664bd6602ccdf8b28c7bf7fba18
           path: tooling
           persist-credentials: false
+      - name: Native cross-process IPC smoke (no hardware access)
+        shell: bash
+        run: python candidate/tests/windows_ipc_smoke.py
       - name: Reuse existing x64 build and inventory script
         shell: bash
         env:
