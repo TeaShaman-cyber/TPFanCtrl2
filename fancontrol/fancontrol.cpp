@@ -1705,6 +1705,17 @@ void FANCONTROL::PullSharedState() {
 	if (!shared)
 		return;
 
+	// cmdSeq is monotonic within one engine-owned mapping. If it regresses,
+	// the engine restarted while this client survived. Re-enter the existing
+	// first-publication handshake instead of waiting for an ack from the old
+	// generation or replaying stale UI state.
+	if (shared->cmdSeq < this->LastCmdSeq) {
+		this->ClientReady = false;
+		this->LastCmdSeq = shared->cmdSeq;
+		this->LastStateSeq = -1;
+		this->LastTraceSeq = 0;
+	}
+
 	// mirror engine log lines even when the state itself has not moved
 	const LONG ringmax = (LONG)ARRAYMAX(shared->traceLines);
 	LONG traceSeq = shared->traceSeq;
@@ -1744,8 +1755,9 @@ void FANCONTROL::PullSharedState() {
         ClientReady=true;
     }
 
-	// follow the engine's mode once it has acted on everything we asked for
-	if (shared->ackSeq >= this->LastCmdSeq) {
+	// follow the engine's mode once it has acted on everything we asked for.
+	// A recreated mapping has mode=0 until the first engine publication.
+	if (shared->ackSeq >= this->LastCmdSeq && shared->mode >= 1 && shared->mode <= 3) {
 		if (shared->mode != this->CurrentModeFromDialog())
 			this->ModeToDialog(shared->mode);
 		this->IndSmartLevel = shared->smartLevel;
@@ -1758,10 +1770,23 @@ void FANCONTROL::PullSharedState() {
 //  client: hand the user's choice to the engine
 //-------------------------------------------------------------------------
 void FANCONTROL::SendCommand(int smart) {
-	if (!ClientReady) return;
 	FCSHARED* shared = SharedState();
 	if (!shared)
 		return;
+
+	// A command originating from stale UI state must never cross an engine
+	// generation boundary. PullSharedState may complete the resync immediately,
+	// but this particular stale command is still discarded.
+	if (shared->cmdSeq < this->LastCmdSeq) {
+		this->ClientReady = false;
+		this->LastCmdSeq = shared->cmdSeq;
+		this->LastStateSeq = -1;
+		this->LastTraceSeq = 0;
+		this->PullSharedState();
+		return;
+	}
+
+	if (!ClientReady) return;
 
 	::GetDlgItemText(this->hwndDialog, 8310, shared->cmdLevelText, sizeof(shared->cmdLevelText));
 
