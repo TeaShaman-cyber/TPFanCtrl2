@@ -49,3 +49,13 @@ new suffix show unavailable in a new single-fan non-TWR client. Other modes
 retain their legacy display. No extra EC I/O or polling timer changes.
 Offline: pytest tests/test_tach_display.py; tests model the dialog and IPC
 publisher, not a real Windows UI or cross-process scheduling.
+
+Dialog dispatch coverage: `pytest tests/test_dialog_dispatch.py` compiles
+the exact production HandleData, OnNewData, ObserveEcTachQuality and display
+helper bodies against deterministic WinAPI, IPC, policy and EC boundary
+doubles. No device access. The scenarios check displayed/legacy RPM,
+failed poll accounting, BIOS handback requests, resume barriers, Smart/Manual
+routing, client publication boundaries, command acknowledgements, sensor
+quarantine and manual exit. This is orchestration evidence, not real WinAPI
+scheduling, transport or thermal-policy correctness. See the advisory CRAP
+report for individual harness branch coverage; UNKNOWN stays UNKNOWN.

@@ -1,0 +1,22 @@
+"""Compile exact production dispatcher bodies against deterministic fake OS/I/O."""
+from pathlib import Path
+import subprocess
+
+def test_dialog_dispatch(tmp_path):
+    root=Path(__file__).resolve().parents[1]
+    def body(path, start, end):
+        src=(root/path).read_text(encoding="utf-8-sig")
+        a=src.index(start)
+        return src[a:src.index(end,a)].rstrip()
+    f="fancontrol/fanstuff.cpp"
+    c="fancontrol/fancontrol.cpp"
+    cpp=tmp_path/"dispatch.cpp"
+    cpp.write_text('#include "dialog_dispatch_fake.h"\n'+
+        body(f,"bool FANCONTROL::QualifiedTachDisplayEnabled()","//-------------------------------------------------------------------------")+"\n"+
+        body(f,"bool FANCONTROL::HandleData(","\n//-------------------------------------------------------------------------")+"\n"+
+        body(f,"void FANCONTROL::ObserveEcTachQuality(","void FANCONTROL::ObserveEcTempGate(")+"\n"+
+        body(c,"ULONG FANCONTROL::OnNewData(","\n//-------------------------------------------------------------------------")+"\n"+
+        (root/"tests/dialog_dispatch_cases.inc").read_text())
+    exe=tmp_path/"dispatch"
+    subprocess.run(["g++","-std=c++17","-I",str(root/"fancontrol"),"-I",str(root/"tests"),str(cpp),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
