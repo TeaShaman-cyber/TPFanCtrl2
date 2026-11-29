@@ -15,6 +15,8 @@ def test_dialog_dispatch(tmp_path):
         body(f,"bool FANCONTROL::QualifiedTachDisplayEnabled()","//-------------------------------------------------------------------------")+"\n"+
         body(f,"bool FANCONTROL::HandleData(","\n//-------------------------------------------------------------------------")+"\n"+
         body(f,"void FANCONTROL::ObserveEcTachQuality(","void FANCONTROL::ObserveEcTempGate(")+"\n"+
+        "void FANCONTROL::GetDataMessage(){switch(WM__GETDATA){\n"+
+        body(c,"case WM__GETDATA:","case WM__NEWDATA:")+"\n}}\n"+
         body(c,"void FANCONTROL::PollTimerTick(","\n//-------------------------------------------------------------------------")+"\n"+
         body(c,"bool FANCONTROL::TryClose(","\n//-------------------------------------------------------------------------")+"\n"+
         (root/"tests/dialog_dispatch_cases.inc").read_text())

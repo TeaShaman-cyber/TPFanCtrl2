@@ -23,11 +23,51 @@ int main(){
     {reset_fixture();FANCONTROL f;worker_exit=259;f.OnNewData(1);
      assert(f.ReadErrorCount==1&&shared.stateSeq==0);}
 
+    // A close request must not block the dialog on a running worker.
+    {reset_fixture();FANCONTROL f;wait_result=WAIT_TIMEOUT;
+     assert(!f.TryClose()&&last_wait_ms==0&&f.m_needClose);
+     assert(f.hThread==1&&closes==0&&f.EcAccess.calls==0&&f.commands.empty());
+     f.PollTimerTick();assert(f.hThread==1&&poll_posts==0&&f.commands.empty());
+     wait_result=WAIT_OBJECT_0;f.PollTimerTick();
+     assert(f.hThread==0&&closes==1&&f.commands==std::vector<int>{128});
+     f.PollTimerTick();assert(poll_posts==0&&f.commands.size()==1);}
+    // A failed BIOS handback remains pending even without a worker.
+    {reset_fixture();FANCONTROL f;f.hThread=0;f.command_ok=false;
+     assert(!f.TryClose()&&f.m_needClose&&f.commands.size()==1);
+     f.command_ok=true;f.PollTimerTick();
+     assert(f.commands==std::vector<int>({128,128})&&poll_posts==0);}
+    // A worker completion during shutdown is not a normal control poll.
+    {reset_fixture();FANCONTROL f;wait_result=WAIT_TIMEOUT;
+     assert(!f.TryClose());wait_result=WAIT_OBJECT_0;deliver(f,1);
+     assert(f.hThread==0&&closes==1&&f.commands==std::vector<int>{128});
+     assert(shared.stateSeq==0&&f.temp_observes==0&&f.joint_ok==0);}
+    // Failed dismissal post: retry without repeating the confirmed handback.
+    {reset_fixture();FANCONTROL f;dismiss_post_ok=false;
+     assert(!f.TryClose()&&f.m_needClose&&!f.m_closeCommitted&&f.FinalSeen);
+     assert(f.hThread==0&&closes==1&&dismiss_posts==1&&timer_kills==0);
+     f.GetDataMessage();assert(f.workers_created==0&&poll_posts==0&&timer_kills==0);
+     dismiss_post_ok=true;f.PollTimerTick();
+     assert(f.m_closeCommitted&&dismiss_posts==3&&timer_kills==4&&f.commands==std::vector<int>{128});
+     f.PollTimerTick();f.GetDataMessage();assert(dismiss_posts==3&&timer_kills==4&&poll_posts==0&&f.workers_created==0);}
+
+    // Queued requests and the first service-stop request use the actual
+    // production WM__GETDATA dispatch case, including normal controls.
+    {reset_fixture();FANCONTROL f;f.hThread=0;f.GetDataMessage();
+     assert(f.workers_created==1&&f.hThread==2&&f.JointPollSeq==1);}
+    {reset_fixture();FANCONTROL f;g_clientMode=true;f.hThread=0;f.GetDataMessage();
+     assert(f.client_requests==1&&f.workers_created==0);}
+    {reset_fixture();FANCONTROL f;service_stop=true;wait_result=WAIT_TIMEOUT;f.GetDataMessage();
+     assert(f.m_needClose&&f.workers_created==0&&f.hThread==1&&last_wait_ms==0);}
+    {reset_fixture();FANCONTROL f;g_clientMode=true;f.hThread=0;assert(f.TryClose());
+     f.GetDataMessage();assert(f.client_requests==0&&f.commands.empty()&&dismiss_posts==1);}
+    {reset_fixture();FANCONTROL f;f.ActiveMode=0;assert(f.TryClose());
+     assert(f.commands.empty()&&f.hThread==0&&closes==1&&dismiss_posts==1);}
+
     // Unjoined worker still owns the sampled state. Do not act on it.
     {reset_fixture();FANCONTROL f;manual="2";wait_result=0xffffffff;deliver(f,1);
      assert(f.hThread==1&&closes==0&&f.commands.empty()&&f.thermal_qualifies==0&&shared.stateSeq==0);}
     {reset_fixture();FANCONTROL f;wait_result=0xffffffff;
-     assert(!f.TryClose()&&f.hThread==1&&closes==0&&f.EcAccess.calls==0&&f.commands.empty());}
+     assert(!f.TryClose()&&f.m_needClose&&last_wait_ms==0&&f.hThread==1&&closes==0&&f.EcAccess.calls==0&&f.commands.empty());}
     {reset_fixture();FANCONTROL f;assert(f.TryClose());assert(f.hThread==0&&closes==1);
      deliver(f,1);assert(f.commands==std::vector<int>{128}&&shared.stateSeq==0);}
     {reset_fixture();FANCONTROL f;f.hThread=0;assert(f.TryClose());assert(closes==0);}
@@ -63,7 +103,7 @@ int main(){
     {reset_fixture();FANCONTROL f;f.restorePending=true;f.restoreGoodReads=1;f.State.Sensors[0]=0;deliver(f,1);
      assert(f.restorePending&&f.restoreGoodReads==0);}
     {reset_fixture();FANCONTROL f;f.m_needClose=true;deliver(f,1);
-     assert(!f.m_needClose&&end_sessions==1&&close_posts==1);}
+     assert(f.m_needClose&&f.m_closeCommitted&&dismiss_posts==1&&f.commands==std::vector<int>{128});}
     {reset_fixture();FANCONTROL f;f.CurrentMode=1;f.PreviousMode=3;deliver(f,1);
      assert(f.commands==std::vector<int>{128});}
     {reset_fixture();FANCONTROL f;f.CurrentMode=2;deliver(f,1);

@@ -217,6 +217,7 @@ protected:
 	BOOL Closing;
 	MUTEXSEM EcAccess;
 	bool m_needClose;
+	bool m_closeCommitted;
 
 	char Title[128];
 	char Title2[128];
