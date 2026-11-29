@@ -1,4 +1,17 @@
 int main(){
+    // Unjoined worker still owns the sampled state. Do not act on it.
+    {reset_fixture();FANCONTROL f;manual="2";wait_result=0xffffffff;f.OnNewData(1);
+     assert(f.hThread==1&&closes==0&&f.commands.empty()&&f.thermal_qualifies==0&&shared.stateSeq==0);}
+    {reset_fixture();FANCONTROL f;wait_result=0xffffffff;
+     assert(!f.TryClose()&&f.hThread==1&&closes==0&&f.EcAccess.calls==0&&f.commands.empty());}
+    {reset_fixture();FANCONTROL f;assert(f.TryClose());assert(f.hThread==0&&closes==1);
+     f.OnNewData(1);assert(f.commands==std::vector<int>{128}&&shared.stateSeq==0);}
+    {reset_fixture();FANCONTROL f;f.hThread=0;assert(f.TryClose());assert(closes==0);}
+    {reset_fixture();FANCONTROL f;f.EcAccess.available=false;assert(!f.TryClose());
+     assert(f.hThread==1&&closes==0&&f.commands.empty());}
+    {reset_fixture();FANCONTROL f;f.command_ok=false;assert(!f.TryClose());
+     assert(f.hThread==1&&closes==0&&f.EcAccess.unlocks==1);}
+
     {reset_fixture();FANCONTROL f;f.OnNewData(1);
      assert(f.hThread==0&&closes==1&&f.temp_observes==1&&f.joint_ok==1);
      assert(fields[8102]=="2396 RPM D"&&f.fan1speed==2395);
@@ -88,7 +101,7 @@ int main(){
     {reset_fixture();FANCONTROL f;f.SingleFan=0;f.SmartLive.on=true;f.CurrentMode=2;f.OnNewData(1);
      assert(f.smart_calls==1&&f.smart_live_calls==0);}
     {reset_fixture();FANCONTROL f;f.hThread=0;published=tach_display::pack(2396,tach_display::Quality::Dual,1000);
-     f.OnNewData(0);assert(fields[8102]=="2396 ~1s"&&f.joint_fail==0);}
+     f.OnNewData(0);assert(fields.empty()&&f.joint_fail==0&&f.ReadErrorCount==0);}
     {reset_fixture();FANCONTROL f;wait_result=0xffffffff;f.OnNewData(1);
      assert(f.temp_observes==0&&f.joint_ok==0&&published==0&&fields[8102]=="-- RPM");}
     {reset_fixture();FANCONTROL f;g_clientMode=true;f.hThread=0;f.OnNewData(0);
