@@ -43,14 +43,20 @@ inline bool valid_config(const Config& c) {
 		return false;
 	for (std::size_t i = 0; i < c.curve.size(); ++i) {
 		const auto& p = c.curve[i];
-		if (!std::isfinite(p.temperature) || !std::isfinite(p.rpm) || p.rpm <= 0 ||
+		if (!std::isfinite(p.temperature) || !std::isfinite(p.rpm) || p.rpm < 0 ||
 		    p.temperature <= 0 || p.temperature > 110 ||
 		    (i && (p.temperature <= c.curve[i-1].temperature || p.rpm < c.curve[i-1].rpm)))
 			return false;
 	}
+	if (c.curve.back().rpm <= 0)
+		return false;
 	for (std::size_t i = 0; i < c.calibration.size(); ++i) {
 		const auto& p = c.calibration[i];
-		if (p.level < 1 || p.level > 7 || !std::isfinite(p.rpm) || p.rpm <= 0 ||
+		const bool zero_level = p.level == 0;
+		if (p.level < 0 || p.level > 7 || !std::isfinite(p.rpm) ||
+		    (zero_level && (i != 0 || p.rpm != 0)) ||
+		    (!zero_level && p.rpm <= 0) ||
+		    (i == 0 && p.level > 1) ||
 		    (i && (p.level != c.calibration[i-1].level + 1 ||
 		           p.rpm - c.calibration[i-1].rpm <= 2 * c.hysteresis)))
 			return false;

@@ -12,6 +12,12 @@ static Sample sample(unsigned long long t, double temp, int level = 1,
                      bool ack = true, bool valid = true, bool smart = true) {
     return Sample{t, temp, level, ack, valid, smart};
 }
+
+static Config fanless_config() {
+    return Config{{{60, 0}, {76, 0}, {78, 2550}, {85, 3050}},
+                  {{0, 0}, {1, 2550}, {2, 3050}},
+                  100, 3000, 10000, 2000, 95, 75, 5000};
+}
 int main() {
     const Config cfg = config();
     assert(target_rpm(cfg, 60) == 3500);
@@ -87,6 +93,34 @@ int main() {
     for(unsigned t=4000;t<9000;t+=1000)
         assert(interrupt.evaluate(sample(t,60,128)).kind==Kind::Hold);
     assert(interrupt.evaluate(sample(9000,60,128)).kind==Kind::Level);
+    const Config fanless = fanless_config();
+    assert(valid_config(fanless));
+    assert(target_rpm(fanless, 60) == 0);
+    assert(target_rpm(fanless, 76) == 0);
+    Policy zero(fanless);
+    assert(zero.evaluate(sample(0, 70, 0)).kind == Kind::Hold);
+    assert(zero.evaluate(sample(1000, 78, 0)).kind == Kind::Hold);
+    assert(zero.evaluate(sample(2000, 78, 0)).kind == Kind::Hold);
+    assert(zero.evaluate(sample(3000, 78, 0)).kind == Kind::Hold);
+    a = zero.evaluate(sample(4000, 78, 0));
+    assert(a.kind == Kind::Level && a.level == 1);
+    assert(zero.evaluate(sample(5000, 78, 1)).kind == Kind::Hold);
+    for (unsigned t = 6000; t < 16000; t += 1000)
+        assert(zero.evaluate(sample(t, 70, 1)).kind == Kind::Hold);
+    a = zero.evaluate(sample(16000, 70, 1));
+    assert(a.kind == Kind::Level && a.level == 0);
+
+    Config bad_zero = fanless;
+    bad_zero.calibration[0].rpm = 100;
+    assert(!valid_config(bad_zero));
+    bad_zero = fanless;
+    bad_zero.calibration[1].rpm = 0;
+    assert(!valid_config(bad_zero));
+    bad_zero = fanless;
+    for (auto& point : bad_zero.curve)
+        point.rpm = 0;
+    assert(!valid_config(bad_zero));
+
     Policy manual(cfg);
     manual.evaluate(sample(0,79));
     manual.evaluate(sample(1000,79));
