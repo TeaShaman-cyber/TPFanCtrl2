@@ -108,8 +108,9 @@ FCSHARED* SharedState(){return &s;}
 int GetDlgItemText(int,int,char* out,unsigned){std::strcpy(out,"1");return 1;}
 int InterlockedIncrement(int* n){return ++*n;}
 struct FANCONTROL {
- bool ClientReady=false;int hwndDialog=0,LastCmdSeq=0;
+ bool ClientReady=false;int hwndDialog=0,LastCmdSeq=0,LastStateSeq=0,LastTraceSeq=0;
  int CurrentModeFromDialog(){return 3;}
+ void PullSharedState(){}
  void SendCommand(int smart);
 };
 '''+text[start:end]+r'''
@@ -123,3 +124,82 @@ int main(){
     exe=tmp_path/"client"
     subprocess.run(["g++","-std=c++17",str(cpp),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+
+
+def test_ready_client_resyncs_after_engine_restart(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "fancontrol/fancontrol.cpp").read_text()
+    ps = text.index("void FANCONTROL::PullSharedState() {")
+    pe = text.index("\n}", ps) + 2
+    ss = text.index("void FANCONTROL::SendCommand(int smart) {")
+    se = text.index("\n}", ss) + 2
+    cpp = tmp_path / "client-generation.cpp"
+    cpp.write_text(r'''
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+using LONG=int32_t;
+#define ARRAYMAX(a) (sizeof(a)/sizeof((a)[0]))
+constexpr int WM__NEWDATA=1;
+struct FCSHARED {
+ volatile LONG stateSeq=0,cmdSeq=0,ackSeq=0;
+ int mode=0,smartLevel=0,fanCtrl=0,fan1lo=0,fan1hi=0,fan2lo=0,fan2hi=0,sensors[12]{};
+ int cmdMode=0,cmdSmart=-1;char cmdLevelText[16]{};
+ volatile LONG traceSeq=0;char traceLines[48][160]{};
+};
+FCSHARED s;
+FCSHARED* SharedState(){return &s;}
+int GetDlgItemText(int,int,char* out,unsigned){std::strcpy(out,"1");return 1;}
+int SetDlgItemText(int,int,const char*){return 1;}
+int sprintf_s(char* out,size_t n,const char* fmt,unsigned v){return std::snprintf(out,n,fmt,v);}
+LONG InterlockedIncrement(volatile LONG* n){return ++*n;}
+void PostMessage(int,int,int,int){}
+struct FANCONTROL {
+ bool ClientReady=false;int hwndDialog=0,IndSmartLevel=0,uiMode=2;
+ LONG LastCmdSeq=0,LastStateSeq=0,LastTraceSeq=0;
+ struct FCSTATE {
+  char FanCtrl=0,Fan1SpeedLo=0,Fan1SpeedHi=0,Fan2SpeedLo=0,Fan2SpeedHi=0,Sensors[12]{};
+  const char* SensorName[12]{};
+ } State;
+ const char* gSensorNames[12]{};
+ void TraceAppend(const char*){}
+ int CurrentModeFromDialog(){return uiMode;}
+ void ModeToDialog(int m) const {const_cast<FANCONTROL*>(this)->uiMode=m;}
+ void PullSharedState();
+ void SendCommand(int smart);
+};
+''' + text[ps:pe] + "\n" + text[ss:se] + r'''
+void reset_shared(){s=FCSHARED{};s.cmdSmart=-1;}
+int main(){
+ reset_shared();
+ FANCONTROL pulled;pulled.ClientReady=true;pulled.LastCmdSeq=7;pulled.LastStateSeq=41;pulled.LastTraceSeq=20;pulled.uiMode=3;
+ s.stateSeq=1;s.cmdSeq=0;s.ackSeq=0;s.mode=2;s.smartLevel=0;
+ pulled.PullSharedState();
+ assert(pulled.ClientReady);
+ assert(pulled.LastCmdSeq==0);
+ assert(pulled.uiMode==2);
+ assert(pulled.LastStateSeq==1);
+
+ reset_shared();
+ FANCONTROL early;early.ClientReady=true;early.LastCmdSeq=9;early.LastStateSeq=52;early.LastTraceSeq=30;early.uiMode=3;
+ early.SendCommand(-1);
+ assert(s.cmdSeq==0);
+ assert(early.LastCmdSeq==0);
+ assert(!early.ClientReady);
+ assert(early.uiMode==3);
+ s.stateSeq=1;s.mode=2;s.ackSeq=0;
+ early.PullSharedState();
+ assert(early.ClientReady);
+ assert(early.uiMode==2);
+
+ reset_shared();
+ FANCONTROL same;same.ClientReady=true;same.LastCmdSeq=0;same.uiMode=3;
+ s.stateSeq=1;s.mode=2;s.cmdSeq=0;s.ackSeq=0;
+ same.SendCommand(-1);
+ assert(s.cmdSeq==1&&same.LastCmdSeq==1&&s.cmdMode==3);
+}
+''')
+    exe = tmp_path / "client-generation"
+    subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
