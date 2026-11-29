@@ -86,3 +86,12 @@ The monitor trace is separately tagged EcPair r17-floor v1; it is not a full
 row and must not be interpreted as one by the warehouse. The bounds-only
 path retains the before/after state and selector checks. It omits the six
 bytes of target, feedback and output on each of the two reads.
+
+Deferred close coverage: the same exact-source dispatcher harness checks a
+running worker (zero-time wait; no EC access or ownership loss), missing
+completion, delayed successful handback, failed handback with no worker,
+failed dismissal post, late queued GETDATA, client/passive close and service
+stop dispatch. Pending close suppresses normal poll dispatch and preserves
+retry timers until a dismissal is queued. These are fake WinAPI checks, not
+proof of cancellation of blocked driver I/O, timely BIOS handback, actual
+SCM shutdown, or safe destructor behavior on every exit path.

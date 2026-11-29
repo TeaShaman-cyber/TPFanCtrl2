@@ -34,6 +34,10 @@ constexpr unsigned WAIT_TIMEOUT=258;
 DWORD worker_exit=1;
 bool exit_query_ok=true;
 unsigned last_wait_ms=0;
+bool dismiss_post_ok=true;
+int dismiss_posts=0,timer_kills=0;
+bool service_stop=false;
+bool ServiceStopRequested(){return service_stop;}
 int closes=0, stale_calls=0, end_sessions=0, close_posts=0, poll_posts=0;
 std::string manual="1";
 std::map<int,std::string> fields;
@@ -52,9 +56,9 @@ uint32_t GetTickCount(){return static_cast<uint32_t>(tick);}
 unsigned WaitForSingleObject(int,unsigned ms){last_wait_ms=ms;return wait_result;}
 BOOL GetExitCodeThread(int,DWORD* result){*result=worker_exit;return exit_query_ok;}
 BOOL CloseHandle(int h){assert(h!=0);++closes;return 1;}
-void KillTimer(int,int){}
+void KillTimer(int,int){++timer_kills;}
 void Sleep(unsigned ms){tick+=ms;}
-void PostMessage(int,unsigned msg,int,int){if(msg==WM_COMMAND)++close_posts;if(msg==WM__GETDATA)++poll_posts;}
+BOOL PostMessage(int,unsigned msg,int,int){if(msg==WM_COMMAND)++close_posts;if(msg==WM__GETDATA)++poll_posts;if(msg==WM__DISMISSDLG){++dismiss_posts;return dismiss_post_ok;}return 1;}
 void SendMessage(int,unsigned msg,int,int){if(msg==WM_ENDSESSION)++end_sessions;}
 void SetDlgItemText(int,int id,const char* s){fields[id]=s;if(id==8310)manual=s;}
 int GetDlgItem(int,int id){return id;}
@@ -78,10 +82,11 @@ struct FANCONTROL {
     int m_fanTimer=1,m_titleTimer=2,m_iconTimer=3,m_renewTimer=4;
     int hwndDialog=1,hThread=1,ReadErrorCount=0,MaxReadErrors=3;
     bool restorePending=false,isPowerSuspendState=false,m_needClose=false,lid=false;
+    bool m_closeCommitted=false,FinalSeen=false,Runs_as_service=false;
     int restoreGoodReads=0,savedMode=3;
     uint32_t restoreNotBefore=0;
     int ActiveMode=1,SingleFan=1,UseTWR=0,EcTelemetryWaitMs=5;
-    bool StrictEcReadObf=false,EcTachReport=false,FanCommandPending=false;
+    bool StrictEcReadObf=false,EcTachReport=false,FanCommandPending=false,R17FloorAdmitted=false;
     ec_tach::Frame EcTachFrame{1000,1700,{2395,1,1},{2396,1,1}};
     smart_policy::PollTiming SmartPoll{900,950,1750,1800,1900};
     uint64_t CpuEpoch=1,CpuPollEpoch=1,TachDisplayCutoff=0;
@@ -111,7 +116,7 @@ struct FANCONTROL {
     void ModeToDialog(int m){CurrentMode=m;}
     void SwitchSmartLevel(int n){IndSmartLevel=n;}
     bool LidHoldsMode()const{return lid;}
-    bool SetFan(const char*,int v,bool final=false){(void)final;commands.push_back(v);return command_ok;}
+    bool SetFan(const char*,int v,bool final=false){commands.push_back(v);if(final&&command_ok)FinalSeen=true;return command_ok;}
     bool FanSpunUp()const{return spun;}
     void SmartControl(){++smart_calls;}
     bool SmartLiveControl(){++smart_live_calls;return true;}
@@ -128,12 +133,20 @@ struct FANCONTROL {
     bool RunManualDialogControl(bool);
     void CompleteSuccessfulPoll();
     void HandleFailedPoll(bool);
-    int Log2csv=0,csv_calls=0,ipc_pulls=0;
+    int Log2csv=0,csv_calls=0,ipc_pulls=0,client_requests=0,workers_created=0;
+    uint64_t JointPollSeq=0;
+    static int FANCONTROL_Thread(void*){return 0;}
+    int CreateThread(int(*)(void*),void*){++workers_created;return 2;}
+    void SendCommand(int){++client_requests;}
+    void GetDataMessage();
+    ULONG EndSessionMessage(WPARAM);
+    ULONG OnEndSession(WPARAM);
+    ULONG OnTimer(WPARAM);
     void PullSharedState(){++ipc_pulls;}
     void Tracecsv(const char*){++csv_calls;}
     void PollTimerTick();
     ULONG OnNewData(WPARAM);
-    bool TryClose();
+    bool TryClose(bool sessionEnding=false);
     void ObserveEcTachQuality(bool);
     bool QualifiedTachDisplayEnabled()const;
     void RefreshTachDisplay();
@@ -141,7 +154,7 @@ struct FANCONTROL {
 };
 inline void reset_fixture(){
     g_clientMode=false;tick=2000;published=0;engine_tach_mode=1;wait_result=WAIT_OBJECT_0;
-    worker_exit=1;exit_query_ok=true;last_wait_ms=0;
+    worker_exit=1;exit_query_ok=true;last_wait_ms=0;dismiss_post_ok=true;dismiss_posts=timer_kills=0;service_stop=false;
     closes=stale_calls=end_sessions=close_posts=poll_posts=0;
     manual="1";fields.clear();shared=FCSHARED{};shared.cmdSmart=-1;have_shared=true;
 }

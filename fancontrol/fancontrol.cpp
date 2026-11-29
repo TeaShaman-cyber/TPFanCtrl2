@@ -120,6 +120,7 @@ FANCONTROL::FANCONTROL(HINSTANCE hinstapp)
 	m_iconTimer(NULL),
 	m_renewTimer(NULL),
 	m_needClose(false),
+	m_closeCommitted(false),
 	LastCmdSeq(0),
 	LastStateSeq(0),
 	LastTraceSeq(0),
@@ -749,7 +750,7 @@ ULONG FANCONTROL::DlgProc(HWND hwnd, ULONG msg, WPARAM mp1, LPARAM mp2) {
 		return OnPowerBroadcast(mp1, mp2);
 
 	case WM_ENDSESSION:
-		return OnEndSession();
+		return OnEndSession(mp1);
 
 	case WM_SIZE:
 		if (mp1 == SIZE_MINIMIZED && this->MinimizeToSysTray)
@@ -760,7 +761,7 @@ ULONG FANCONTROL::DlgProc(HWND hwnd, ULONG msg, WPARAM mp1, LPARAM mp2) {
 		break;
 
 	case WM__GETDATA:
-		if (ServiceStopRequested()) {
+		if (ServiceStopRequested() || m_needClose) {
 			TryClose();
 			break;
 		}
@@ -872,9 +873,10 @@ ULONG FANCONTROL::OnHotKey(WPARAM mp1) {
 //-------------------------------------------------------------------------
 ULONG FANCONTROL::OnTimer(WPARAM timerId) {
 	this->DrainTrace();
-	// Retry an acknowledged SCM request even if no poll completion arrives.
-	if (ServiceStopRequested()) {
+	// Retry on the title timer too, independently of the poll interval.
+	if (ServiceStopRequested() || m_needClose) {
 		TryClose();
+		if (timerId == 2 && !m_closeCommitted) this->RefreshTachDisplay();
 		return 0;
 	}
 	// an outside shutdown request, taken through TryClose so the BIOS gets the fan back
@@ -1338,9 +1340,11 @@ ULONG FANCONTROL::OnPowerBroadcast(WPARAM mp1, LPARAM mp2) {
 //-------------------------------------------------------------------------
 //  WM_ENDSESSION handler
 //-------------------------------------------------------------------------
-ULONG FANCONTROL::OnEndSession() {
-	if (!this->Runs_as_service) {
-		TryClose();
+ULONG FANCONTROL::OnEndSession(WPARAM ending) {
+	// The OS may terminate us as soon as this handler returns. Preserve the
+	// legacy synchronous join here, not for interactive close requests.
+	if (ending && !this->Runs_as_service) {
+		TryClose(true);
 	}
 	return 0;
 }
@@ -1349,6 +1353,10 @@ ULONG FANCONTROL::OnEndSession() {
 //  WM__NEWDATA handler
 //-------------------------------------------------------------------------
 void FANCONTROL::PollTimerTick() {
+	if (m_needClose) {
+		TryClose();
+		return;
+	}
 	// A client draws IPC state. An engine reaps an owned worker before
 	// scheduling another poll, even if WM__NEWDATA was lost.
 	if (g_clientMode)
@@ -1363,6 +1371,10 @@ void FANCONTROL::PollTimerTick() {
 }
 
 ULONG FANCONTROL::OnNewData(WPARAM mp1) {
+	if (m_needClose) {
+		TryClose();
+		return 0;
+	}
 	bool joined = false;
 	ULONG ok = mp1; // Client IPC payload; engine notifications are wake hints only.
 	if (this->hThread) {
@@ -1431,14 +1443,6 @@ void FANCONTROL::CompleteSuccessfulPoll() {
 			this->Trace("Restored saved mode");
 		}
 	}
-
-	if (m_needClose) {
-		this->Trace("Program needs to be closed, changing to BIOS mode");
-		::Sleep(1000);
-		::PostMessage(this->hwndDialog, WM_COMMAND, 5020, 0);
-		::SendMessage(this->hwndDialog, WM_ENDSESSION, 0, 0);
-		m_needClose = false;
-	}
 }
 
 void FANCONTROL::HandleFailedPoll(bool joined) {
@@ -1471,7 +1475,7 @@ void FANCONTROL::HandleFailedPoll(bool joined) {
 		if (ok) {
 			this->Trace("Set to BIOS Mode, to many consecutive read errors");
 			::Sleep(2000);
-			::SendMessage(this->hwndDialog, WM_ENDSESSION, 0, 0);
+			if (!this->Runs_as_service) TryClose();
 		}
 	}
 	if (joined && !g_clientMode) this->LogJointPoll(false, this->SmartPoll.handler, -1, -1, false, -1, false);
@@ -1600,19 +1604,26 @@ ULONG FANCONTROL::OnTaskbarNotify(LPARAM mp2) {
 //-------------------------------------------------------------------------
 //  attempt graceful shutdown: set fan to BIOS, kill timers, dismiss dialog
 //-------------------------------------------------------------------------
-bool FANCONTROL::TryClose() {
-	// Do not access EC or dismiss the dialog without a confirmed join.
-	if (this->hThread && ::WaitForSingleObject(this->hThread, INFINITE) != WAIT_OBJECT_0) {
-		this->Trace("Worker wait failed; deferring close");
-		m_needClose = true;
-		return false;
+bool FANCONTROL::TryClose(bool sessionEnding) {
+	if (m_closeCommitted) return true;
+	const bool firstRequest = !m_needClose;
+	m_needClose = true;
+	// Keep worker ownership until it exits. Interactive close retries on
+	// the timer or completion wakeup; actual OS termination keeps the
+	// previous synchronous join. Neither can guarantee driver progress.
+	if (this->hThread) {
+		const DWORD wait = ::WaitForSingleObject(this->hThread, sessionEnding ? INFINITE : 0);
+		if (wait != WAIT_OBJECT_0) {
+			if (wait != WAIT_TIMEOUT || firstRequest)
+				this->Trace("Worker not joined; deferring close");
+			return false;
+		}
 	}
 
 	bool abandoned = false;
 	if (!this->EcAccess.Lock(100, &abandoned)) {
 		// Something is going on, let's do this later
 		this->Trace("Delaying close");
-		m_needClose = true;
 		return false;
 	}
 
@@ -1621,24 +1632,31 @@ bool FANCONTROL::TryClose() {
 
 	// don't close if we can't set the fan back to bios controlled
 	// a client has no fan to hand back, and SetFan refuses for it anyway
-	if (g_clientMode || !this->ActiveMode || this->SetFan("On close", 0x80, true)) {
-		::KillTimer(this->hwndDialog, m_fanTimer);
-		::KillTimer(this->hwndDialog, m_titleTimer);
-		::KillTimer(this->hwndDialog, m_iconTimer);
-		::KillTimer(this->hwndDialog, m_renewTimer);
-		if (this->hThread) {
-			::CloseHandle(this->hThread);
-			this->hThread = 0;
-		}
-		this->Trace("Exiting ProcessDialog");
+	if (!(g_clientMode || !this->ActiveMode || this->FinalSeen ||
+		this->SetFan("On close", 0x80, true))) {
 		this->EcAccess.Unlock();
-		::PostMessage(this->hwndDialog, WM__DISMISSDLG, IDCANCEL, 0); // exit from ProcessDialog()
-		return true;
+		return false;
 	}
 
-	m_needClose = true;
+	if (this->hThread) {
+		::CloseHandle(this->hThread);
+		this->hThread = 0;
+	}
 	this->EcAccess.Unlock();
-	return false;
+
+	// If the wakeup is lost, keep the retry timer alive. FinalSeen retains
+	// the acknowledged handback, so we do not send the BIOS command twice.
+	if (!::PostMessage(this->hwndDialog, WM__DISMISSDLG, IDCANCEL, 0)) {
+		this->Trace("Dialog dismissal post failed; retrying close");
+		return false;
+	}
+	m_closeCommitted = true;
+	::KillTimer(this->hwndDialog, m_fanTimer);
+	::KillTimer(this->hwndDialog, m_titleTimer);
+	::KillTimer(this->hwndDialog, m_iconTimer);
+	::KillTimer(this->hwndDialog, m_renewTimer);
+	this->Trace("Exiting ProcessDialog");
+	return true;
 }
 
 //-------------------------------------------------------------------------
