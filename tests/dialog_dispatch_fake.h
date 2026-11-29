@@ -33,6 +33,8 @@ std::map<int,std::string> fields;
 FCSHARED shared{};
 bool have_shared=true;
 FCSHARED* SharedState(){return have_shared?&shared:nullptr;}
+int engine_tach_mode=1;
+int SharedState_QualifiedTachMode(){return engine_tach_mode;}
 uint64_t SharedState_ReadQualifiedTach(){return published;}
 void SharedState_PublishQualifiedTach(uint64_t w){published=w;}
 void SharedState_MarkTachStale(){++stale_calls;}
@@ -108,7 +110,7 @@ struct FANCONTROL {
     void InvalidateTachDisplay();
 };
 inline void reset_fixture(){
-    g_clientMode=false;tick=2000;published=0;wait_result=WAIT_OBJECT_0;
+    g_clientMode=false;tick=2000;published=0;engine_tach_mode=1;wait_result=WAIT_OBJECT_0;
     closes=stale_calls=end_sessions=close_posts=0;
     manual="1";fields.clear();shared=FCSHARED{};shared.cmdSmart=-1;have_shared=true;
 }

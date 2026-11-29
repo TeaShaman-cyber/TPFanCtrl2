@@ -114,4 +114,12 @@ int main(){
      f.OnNewData(1);assert(f.CurrentMode==3);}
     {reset_fixture();FANCONTROL f;f.QualifiedThermalActive=true;f.CpuMsrFrame={true,false,72,73,0,1900};
      f.ThermalFault=true;f.OnNewData(1);assert(f.CurrentMode==2);}
+    {reset_fixture();FANCONTROL f;g_clientMode=true;f.hThread=0;engine_tach_mode=0;
+     f.OnNewData(1);assert(fields[8102]=="2395 RPM"&&f.commands.empty());}
+    {reset_fixture();FANCONTROL f;g_clientMode=true;f.hThread=0;engine_tach_mode=1;
+     f.EcTelemetryWaitMs=-1;f.OnNewData(1);assert(fields[8102]=="-- RPM"&&f.commands.empty());}
+    {reset_fixture();FANCONTROL f;g_clientMode=true;f.hThread=0;engine_tach_mode=-1;
+     f.EcTelemetryWaitMs=-1;f.OnNewData(1);assert(fields[8102]=="2395 RPM");}
+    {reset_fixture();FANCONTROL f;g_clientMode=true;f.hThread=0;engine_tach_mode=-1;
+     f.OnNewData(1);assert(fields[8102]=="-- RPM");}
 }

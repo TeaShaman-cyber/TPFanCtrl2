@@ -12,11 +12,13 @@ static void child(const wchar_t* mode) {
     assert(SharedState()->stateSeq == 73);
     assert(SharedState()->fan1lo == 0x5b);
     if (wcscmp(mode,L"v2")==0) {
+        assert(SharedState_QualifiedTachMode()==1);
         const auto view=tach_display::render(SharedState_ReadQualifiedTach(),2000,0);
         assert(view.quality==tach_display::Quality::Dual && view.value==2396 && view.age==1000);
         // Exercise the real interlocked 64-bit mapping across process boundary.
         SharedState_PublishQualifiedTach(tach_display::pack(2518,tach_display::Quality::Single,1500));
     } else {
+        assert(SharedState_QualifiedTachMode()==(wcscmp(mode,L"disabled")==0?0:-1));
         assert(SharedState_ReadQualifiedTach()==0);
         SharedState_PublishQualifiedTach(tach_display::pack(2518,tach_display::Quality::Single,1500));
         assert(SharedState_ReadQualifiedTach()==0);
@@ -70,12 +72,17 @@ int wmain(int argc,wchar_t** argv) {
     if(argc==2){child(argv[1]);return 0;}
     assert(!SharedState_EngineRunning());
     assert(SharedState_Create());
+    assert(SharedState_QualifiedTachMode()==-1);
     SharedState()->stateSeq=73;SharedState()->fan1lo=0x5b;
+    SharedState_SetQualifiedTachEnabled(true);
     SharedState_PublishQualifiedTach(tach_display::pack(2396,tach_display::Quality::Dual,1000));
     run_child(L"v2");
     const auto view=tach_display::render(SharedState_ReadQualifiedTach(),2000,0);
     assert(view.quality==tach_display::Quality::Single&&view.value==2518);
     assert(SharedState()->stateSeq==73&&SharedState()->fan1lo==0x5b);
+    SharedState_SetQualifiedTachEnabled(false);
+    run_child(L"disabled");
+    assert(SharedState_ReadQualifiedTach()==0);
     SharedState_Close();
     assert(!SharedState_EngineRunning());
     legacy(offsetof(FCSHARED,qualifiedVersion),L"v1");

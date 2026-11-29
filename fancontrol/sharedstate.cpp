@@ -20,6 +20,18 @@ static FCSHARED* s_view = NULL;
 static bool s_hasTachFields = false;
 static bool s_hasQualifiedFields = false;
 
+int SharedState_QualifiedTachMode() {
+    if (!s_view || !s_hasQualifiedFields) return -1;
+    const LONG state = ::InterlockedCompareExchange(&s_view->qualifiedVersion,0,0);
+    return state==1 ? 1 : state==2 ? 0 : -1;
+}
+
+void SharedState_SetQualifiedTachEnabled(bool enabled) {
+    if (!s_view || !s_hasQualifiedFields) return;
+    ::InterlockedExchange64(&s_view->qualifiedTach,0);
+    ::InterlockedExchange(&s_view->qualifiedVersion,enabled ? 1 : 2);
+}
+
 uint64_t SharedState_ReadQualifiedTach() {
 	if (!s_view || !s_hasQualifiedFields || s_view->qualifiedVersion != 1) return 0;
 	return static_cast<uint64_t>(::InterlockedCompareExchange64(&s_view->qualifiedTach,0,0));
@@ -75,7 +87,7 @@ bool SharedState_Create() {
 	s_hasTachFields = true;
 	s_view->tachVersion = 1;
 	s_hasQualifiedFields = true;
-	s_view->qualifiedVersion = 1;
+	// The engine publishes its configured mode after ReadConfig.
 
 	return true;
 }

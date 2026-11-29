@@ -34,7 +34,12 @@ constexpr auto TP_ECVALUE_SELFAN2	  = (char)0x0001;
 
 // Display-only helpers, called on the dialog thread.
 bool FANCONTROL::QualifiedTachDisplayEnabled() const {
-    return this->SingleFan && !this->UseTWR && (g_clientMode || this->EcTelemetryWaitMs >= 0);
+    if (!this->SingleFan || this->UseTWR) return false;
+    if (g_clientMode) {
+        const int mode = SharedState_QualifiedTachMode();
+        if (mode >= 0) return mode == 1;
+    }
+    return this->EcTelemetryWaitMs >= 0;
 }
 
 void FANCONTROL::RefreshTachDisplay() {

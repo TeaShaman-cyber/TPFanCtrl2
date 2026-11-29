@@ -44,8 +44,10 @@ the previous value stale immediately; 2 seconds from oldest acquisition is
 the freshness limit and 5 seconds the display expiry, independent of Cycle.
 A new poll in flight does not refresh the previous timestamp. Existing 500ms
 UI timer reevaluates age even without another successful poll. Suspend/resume
-and Modern S0 exit invalidate the snapshot; old engine mappings without the
-new suffix show unavailable in a new single-fan non-TWR client. Other modes
+and Modern S0 exit invalidate the snapshot; the engine publishes enabled/disabled once after configuration. An explicit
+disabled state retains legacy RPM; enabled without a fresh value shows unavailable.
+For older mappings or startup before the engine declares its mode, the local
+configuration selects legacy or qualified display. Other modes
 retain their legacy display. No extra EC I/O or polling timer changes.
 Offline: pytest tests/test_tach_display.py; tests model the dialog and IPC
 publisher, not a real Windows UI or cross-process scheduling.
