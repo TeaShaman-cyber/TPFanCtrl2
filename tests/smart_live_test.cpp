@@ -57,6 +57,41 @@ int main(){
     fa=fanless.evaluate(2000,ff,84,0,true,true,true);
     assert(fa.kind==Kind::Level && fa.level==7 && fa.reason==Reason::UrgentTemperature);
 
+    // A one-poll 79C spike must not restart a stopped fan. The normal
+    // temperature-dependent rise dwell already accelerates sustained heat.
+    Live spike;
+    assert(spike.configure(fanless_cfg));
+    ff.valid=true; ff.time_ms=1000; ff.package=65; ff.hottest=65;
+    assert(spike.evaluate(1000,ff,65,0,true,true,true).kind==Kind::Hold);
+    ff.time_ms=2000; ff.package=79; ff.hottest=79;
+    fa=spike.evaluate(2000,ff,70,0,true,true,true);
+    assert(fa.kind==Kind::Hold);
+    ff.time_ms=3000; ff.package=66; ff.hottest=66;
+    assert(spike.evaluate(3000,ff,66,0,true,true,true).kind==Kind::Hold);
+
+    // Sustained 82C demand should still restart quickly via hot-rise dwell,
+    // while urgent temperature remains an immediate emergency path.
+    Live sustained;
+    assert(sustained.configure(fanless_cfg));
+    ff.time_ms=1000; ff.package=65; ff.hottest=65;
+    assert(sustained.evaluate(1000,ff,65,0,true,true,true).kind==Kind::Hold);
+    for (uint64_t t : {2000ULL,3000ULL,4000ULL}) {
+        ff.time_ms=t; ff.package=82; ff.hottest=82;
+        assert(sustained.evaluate(t,ff,70,0,true,true,true).kind==Kind::Hold);
+    }
+    ff.time_ms=5000; ff.package=82; ff.hottest=82;
+    fa=sustained.evaluate(5000,ff,70,0,true,true,true);
+    assert(fa.kind==Kind::Level && fa.level==1 && fa.reason==Reason::RiseDwell);
+
+    // A genuinely late observation while stopped remains conservative.
+    Live late_stop;
+    assert(late_stop.configure(fanless_cfg));
+    ff.time_ms=1000; ff.package=65; ff.hottest=65;
+    assert(late_stop.evaluate(1000,ff,65,0,true,true,true).kind==Kind::Hold);
+    ff.time_ms=4001; ff.package=65; ff.hottest=65;
+    fa=late_stop.evaluate(4001,ff,65,0,true,true,true);
+    assert(fa.kind==Kind::Level && fa.level==1 && fa.reason==Reason::Restart);
+
     Live invalid_host;
     assert(invalid_host.configure(fanless_cfg));
     ff.valid=false; ff.time_ms=3000; ff.package=0; ff.hottest=0;

@@ -225,9 +225,15 @@ int main() {
     a=stop.evaluate(sample(30000,45,1));
     assert(a.kind==Kind::Level && a.level==0);
     assert(stop.evaluate(sample(31000,45,0)).kind==Kind::Hold);
-    // At the recovery threshold, restart immediately, not after a dwell.
+    // Temperature demand from a stopped fan uses normal rise dwell.
+    // This filters one-sample spikes; a genuinely late observation below
+    // still takes the conservative immediate-restart path.
     a=stop.evaluate(sample(32000,70,0));
-    assert(a.kind==Kind::Level && a.level==1);
+    assert(a.kind==Kind::Hold);
+    assert(stop.evaluate(sample(33000,70,0)).kind==Kind::Hold);
+    assert(stop.evaluate(sample(34000,70,0)).kind==Kind::Hold);
+    a=stop.evaluate(sample(35000,70,0));
+    assert(a.kind==Kind::Level && a.level==1 && a.reason==Reason::RiseDwell);
     Policy gap_zero(passive);
     gap_zero.evaluate(sample(0,45,0));
     a=gap_zero.evaluate(sample(2640,45,0));

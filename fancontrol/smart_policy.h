@@ -192,9 +192,10 @@ public:
 			return handback(s, Reason::UnconfirmedLevel);
 		if (s.level < config_.calibration.front().level || s.level > config_.calibration.back().level)
 			return handback(s, Reason::LevelOutsideCalibration);
-		// A stopped fan takes time to spin up. Restart at the recovery
-		// threshold without waiting for the ordinary rise dwell.
-		if (s.level == 0 && (late || s.temperature >= config_.recover))
+		// A genuinely late observation while stopped is conservative: restart.
+		// Temperature demand itself uses the ordinary rise/hot-rise dwell below,
+		// so a one-poll spike cannot chatter a stopped fan back to level 1.
+		if (s.level == 0 && late)
 			return request(1, s.time_ms, Reason::Restart);
 		const int index = s.level-config_.calibration.front().level;
 		if (s.level != last_level_) {
