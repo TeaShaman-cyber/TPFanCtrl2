@@ -66,6 +66,10 @@ int main(){
     // production WM__GETDATA dispatch case, including normal controls.
     {reset_fixture();FANCONTROL f;f.hThread=0;f.GetDataMessage();
      assert(f.workers_created==1&&f.hThread==2&&f.JointPollSeq==1);}
+    {reset_fixture();FANCONTROL f;f.hThread=0;f.FanCommandPending=true;f.GetDataMessage();
+     assert(f.workers_created==1&&!f.R17FloorAdmitted);}
+    {reset_fixture();FANCONTROL f;f.hThread=0;f.GetDataMessage();
+     assert(f.workers_created==1&&f.R17FloorAdmitted);}
     {reset_fixture();FANCONTROL f;g_clientMode=true;f.hThread=0;f.GetDataMessage();
      assert(f.client_requests==1&&f.workers_created==0);}
     {reset_fixture();FANCONTROL f;service_stop=true;wait_result=WAIT_TIMEOUT;f.GetDataMessage();

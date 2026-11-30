@@ -86,7 +86,7 @@ struct FANCONTROL {
     int restoreGoodReads=0,savedMode=3;
     uint32_t restoreNotBefore=0;
     int ActiveMode=1,SingleFan=1,UseTWR=0,EcTelemetryWaitMs=5;
-    bool StrictEcReadObf=false,EcTachReport=false,FanCommandPending=false;
+    bool StrictEcReadObf=false,EcTachReport=false,FanCommandPending=false,R17FloorAdmitted=false;
     ec_tach::Frame EcTachFrame{1000,1700,{2395,1,1},{2396,1,1}};
     smart_policy::PollTiming SmartPoll{900,950,1750,1800,1900};
     uint64_t CpuEpoch=1,CpuPollEpoch=1,TachDisplayCutoff=0;

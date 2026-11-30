@@ -397,8 +397,9 @@ void FANCONTROL::SetupTaskbarAndTimers() {
 	::EnableWindow(::GetDlgItem(this->hwndDialog, 8302), this->ActiveMode);
 	::EnableWindow(::GetDlgItem(this->hwndDialog, 8310), this->ActiveMode);
 
-	// make it call HandleControl initially
-	::PostMessage(this->hwndDialog, WM__GETDATA, 0, 0);
+	// An attached client first follows the engine; never publish local INI defaults.
+	if (g_clientMode) this->PullSharedState();
+	else ::PostMessage(this->hwndDialog, WM__GETDATA, 0, 0);
 
 	m_fanTimer = ::SetTimer(this->hwndDialog, 1, this->Cycle * 1000, NULL);           // fan update
 	m_titleTimer = ::SetTimer(this->hwndDialog, 2, 500, NULL);                        // title update
@@ -416,6 +417,7 @@ void FANCONTROL::SetupTaskbarAndTimers() {
 //  destructor
 //-------------------------------------------------------------------------
 FANCONTROL::~FANCONTROL() {
+	if (R17UiProcess) CloseHandle(R17UiProcess);
 	if (this->hThread) {
 		::WaitForSingleObject(this->hThread, 2000);
 		this->hThread = NULL;
@@ -768,6 +770,7 @@ ULONG FANCONTROL::DlgProc(HWND hwnd, ULONG msg, WPARAM mp1, LPARAM mp2) {
 			this->SendCommand(-1);
 		else if (!this->hThread && !this->FinalSeen) {
 			this->CpuPollEpoch = this->CpuEpoch;
+			this->R17FloorAdmitted = !this->FanCommandPending && !this->restorePending && !this->isPowerSuspendState && !this->m_needClose;
 			this->SmartPoll = smart_policy::PollTiming{};
 			this->SmartPoll.dispatch = GetTickCount64();
 			++this->JointPollSeq;
@@ -895,6 +898,7 @@ ULONG FANCONTROL::OnTimer(WPARAM timerId) {
 
 	case 2: { // update window title
 		this->RefreshTachDisplay();
+		this->RefreshFloorDisplay();
 		if (this->CurrentMode == 3 && this->MaxTemp > this->ManModeExitInternal) {
 			this->ModeToDialog(2);
 			::PostMessage(this->hwndDialog, WM__GETDATA, 0, 0);
@@ -1129,6 +1133,8 @@ ULONG FANCONTROL::OnCommand(WPARAM mp1) {
 		return 0;
 
 	int cmd = LOWORD(mp1);
+	if(cmd==8105 && HIWORD(mp1)==BN_CLICKED){RequestFloorReading();return 0;}
+	if(g_clientMode && !ClientReady && cmd>=8300 && cmd<=8310)return 0;
 
 	if (cmd == 7001 || cmd == 7002) {
 		this->ShowAllFromDialog();
@@ -1699,6 +1705,17 @@ void FANCONTROL::PullSharedState() {
 	if (!shared)
 		return;
 
+	// cmdSeq is monotonic within one engine-owned mapping. If it regresses,
+	// the engine restarted while this client survived. Re-enter the existing
+	// first-publication handshake instead of waiting for an ack from the old
+	// generation or replaying stale UI state.
+	if (shared->cmdSeq < this->LastCmdSeq) {
+		this->ClientReady = false;
+		this->LastCmdSeq = shared->cmdSeq;
+		this->LastStateSeq = -1;
+		this->LastTraceSeq = 0;
+	}
+
 	// mirror engine log lines even when the state itself has not moved
 	const LONG ringmax = (LONG)ARRAYMAX(shared->traceLines);
 	LONG traceSeq = shared->traceSeq;
@@ -1727,8 +1744,20 @@ void FANCONTROL::PullSharedState() {
 		this->State.SensorName[i] = this->gSensorNames[i];
 	}
 
-	// follow the engine's mode once it has acted on everything we asked for
-	if (shared->ackSeq >= this->LastCmdSeq) {
+    if(!ClientReady && shared->mode>=1 && shared->mode<=3 && shared->ackSeq>=shared->cmdSeq){
+        LastCmdSeq=shared->ackSeq;
+        ModeToDialog(shared->mode);
+        if(shared->mode==3){
+            char level[16];
+            sprintf_s(level,sizeof(level),"%u",static_cast<unsigned>(static_cast<unsigned char>(State.FanCtrl)));
+            SetDlgItemText(hwndDialog,8310,level);
+        }
+        ClientReady=true;
+    }
+
+	// follow the engine's mode once it has acted on everything we asked for.
+	// A recreated mapping has mode=0 until the first engine publication.
+	if (shared->ackSeq >= this->LastCmdSeq && shared->mode >= 1 && shared->mode <= 3) {
 		if (shared->mode != this->CurrentModeFromDialog())
 			this->ModeToDialog(shared->mode);
 		this->IndSmartLevel = shared->smartLevel;
@@ -1744,6 +1773,20 @@ void FANCONTROL::SendCommand(int smart) {
 	FCSHARED* shared = SharedState();
 	if (!shared)
 		return;
+
+	// A command originating from stale UI state must never cross an engine
+	// generation boundary. PullSharedState may complete the resync immediately,
+	// but this particular stale command is still discarded.
+	if (shared->cmdSeq < this->LastCmdSeq) {
+		this->ClientReady = false;
+		this->LastCmdSeq = shared->cmdSeq;
+		this->LastStateSeq = -1;
+		this->LastTraceSeq = 0;
+		this->PullSharedState();
+		return;
+	}
+
+	if (!ClientReady) return;
 
 	::GetDlgItemText(this->hwndDialog, 8310, shared->cmdLevelText, sizeof(shared->cmdLevelText));
 
@@ -1877,7 +1920,7 @@ int FANCONTROL::WorkThread() {
 	// Separate signed MSR module; no EC mutex is held here.
 	// The observer is opt-in and never changes fan ownership.
 	this->CpuMsrFrame = cpu_msr::Frame{};
-	if ((this->SmartMsrShadow && this->SmartShadow.enabled()) || this->SmartLive.enabled()) {
+	if ((this->SmartMsrShadow && this->SmartShadow.enabled()) || this->SmartLive.enabled() || this->R17FloorEnabled) {
 		if (this->CpuWorkerEpoch != this->CpuPollEpoch) {
 			this->CpuMsr.close();
 			this->CpuMsrAttempted = false;
@@ -1894,6 +1937,7 @@ int FANCONTROL::WorkThread() {
 		}
 	}
 
+	if (ok) this->ObserveR17Floor();
 	this->SmartPoll.done = GetTickCount64();
 	::PostMessage(this->hwndDialog, WM__NEWDATA, 0, 0);
 

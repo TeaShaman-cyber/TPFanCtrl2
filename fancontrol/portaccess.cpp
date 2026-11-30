@@ -409,8 +409,13 @@ PortAccess_AllowsPort(USHORT port) {
 	}
 }
 
+// Process-lifetime quarantine; never clear on a retry or backend switch.
+static volatile LONG ecInhibited=0;
+void PortAccess_InhibitEc() { ::InterlockedExchange(&ecInhibited,1); }
+
 bool
 PortAccess_TryReadByte(USHORT port, UCHAR& value) {
+	if (::InterlockedCompareExchange(&ecInhibited,0,0)) return false;
 	switch (g_backend) {
 	case PORTACCESS_PAWNIO: {
 		const HANDLE device = PawnIoHandleFor(port);
@@ -433,6 +438,7 @@ PortAccess_TryReadByte(USHORT port, UCHAR& value) {
 
 bool
 PortAccess_TryWriteByte(USHORT port, UCHAR value) {
+	if (::InterlockedCompareExchange(&ecInhibited,0,0)) return false;
 	switch (g_backend) {
 	case PORTACCESS_PAWNIO: {
 		const HANDLE device = PawnIoHandleFor(port);

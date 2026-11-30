@@ -21,6 +21,7 @@
 #include "_prec.h"
 #include "fancontrol.h"
 #include "portaccess.h"
+#include "sharedstate.h"
 
 // Registers of the embedded controller
 //
@@ -446,4 +447,109 @@ FANCONTROL::WriteByteToEC(int offset, char NewData) {
 
 	this->Trace("writeec: FAILED - all ACPI_EC port layouts exhausted");
 	return false;
+}
+
+// R17 diagnostic only. Never use the compatibility drain/layout fallback.
+#include "r17_floor.h"
+namespace {
+struct R17Transport {
+    bool synced=true;
+    ULONGLONG deadline=GetTickCount64()+900, transaction_deadline=0;
+    bool ready(unsigned mask,unsigned expected) {
+        for (;;) {
+            UCHAR s=0;
+            if(!PortAccess_TryReadByte(0x1604,s))return false;
+            if((s&mask)==expected)return true;
+            if(GetTickCount64()>=transaction_deadline)return false;
+            Sleep(1);
+        }
+    }
+    bool idle(){
+        if(!synced)return false;
+        UCHAR s=0;
+        if(!PortAccess_TryReadByte(0x1604,s) || (s&3)!=0)synced=false;
+        return synced;
+    }
+    bool put(unsigned port,UCHAR v){return PortAccess_TryWriteByte(static_cast<USHORT>(port),v);}
+    bool start(UCHAR cmd,UCHAR addr){
+        if(!synced || GetTickCount64()>=deadline || !idle())return false;
+        // Budget only admits new transactions. An admitted transaction has
+        // its own bounded handshake and must retire before another starts.
+        transaction_deadline=GetTickCount64()+100;
+        synced=false;
+        return put(0x1604,cmd)&&ready(2,0)&&put(0x1600,addr)&&ready(2,0);
+    }
+    bool read(unsigned addr,UCHAR& value){
+        if(!start(0x80,static_cast<UCHAR>(addr)) || !ready(1,1) ||
+           !PortAccess_TryReadByte(0x1600,value) || !ready(3,0))return false;
+        synced=true;return true;
+    }
+    bool select(UCHAR page){
+        if(page!=0x56 && page!=96)return false;
+        if(!start(0x81,0x81)||!put(0x1600,page)||!ready(3,0))return false;
+        synced=true;return true;
+    }
+    void restore_budget(){deadline=GetTickCount64()+600;}
+};
+unsigned long long R17UtcNs(){
+    FILETIME t; GetSystemTimeAsFileTime(&t);
+    ULARGE_INTEGER u;u.LowPart=t.dwLowDateTime;u.HighPart=t.dwHighDateTime;
+    return (u.QuadPart-116444736000000000ULL)*100ULL;
+}
+bool R17Platform(){
+    HKEY key=nullptr;
+    if(RegOpenKeyExA(HKEY_LOCAL_MACHINE,"HARDWARE\\DESCRIPTION\\System\\BIOS",0,KEY_QUERY_VALUE,&key)!=ERROR_SUCCESS)return false;
+    char model[128]{},bios[128]{};
+    DWORD a=sizeof(model)-1,b=sizeof(bios)-1,ta=0,tb=0;
+    const bool ok=RegQueryValueExA(key,"SystemProductName",nullptr,&ta,reinterpret_cast<BYTE*>(model),&a)==ERROR_SUCCESS &&
+        RegQueryValueExA(key,"BIOSVersion",nullptr,&tb,reinterpret_cast<BYTE*>(bios),&b)==ERROR_SUCCESS &&
+        ta==REG_SZ && tb==REG_SZ && strncmp(model,"20U2",4)==0 && strncmp(bios,"R17ET45W",8)==0;
+    RegCloseKey(key);return ok;
+}
+template<size_t N> void R17Hex(const std::array<unsigned char,N>& a,bool valid,char* out){
+    if(!valid){strcpy_s(out,2,"-");return;}
+    const char* hex="0123456789abcdef";
+    for(size_t i=0;i<N;++i){out[2*i]=hex[a[i]>>4];out[2*i+1]=hex[a[i]&15];}
+    out[2*N]=0;
+}
+}
+void FANCONTROL::ObserveR17Floor(){
+    if(!R17FloorEnabled || R17FloorInhibited || !R17FloorAdmitted || !SingleFan || UseTWR ||
+       Log2File!=1 || PortAccess_Backend()!=PORTACCESS_PAWNIO || EC_CTRL!=0x1604 || EC_DATA!=0x1600)return;
+    const auto now=GetTickCount64();
+    if(LastR17Floor && now-LastR17Floor<60000)return;
+    // Worker owns this snapshot; the actual EC level and page are rechecked under the mutex.
+    if(static_cast<unsigned char>(State.FanCtrl)!=1 ||
+       !CpuMsrFrame.valid || now<CpuMsrFrame.time_ms || now-CpuMsrFrame.time_ms>500 ||
+       CpuMsrFrame.package<=0 || CpuMsrFrame.hottest<=0 ||
+       CpuMsrFrame.package>=78 || CpuMsrFrame.hottest>=78)return;
+    LastR17Floor=now;
+    if(!R17Platform()){R17FloorInhibited=true;return;}
+    bool abandoned=false;
+    if(!EcAccess.Lock(0,&abandoned)){SharedState_PublishFloor(0);return;}
+    if(abandoned){EcAccess.Unlock();R17FloorInhibited=true;SharedState_PublishFloor(0);return;}
+    const wchar_t* marker=L"D:\\theseus-hardware\\r17-row-attempt.lock";
+    HANDLE h=CreateFileW(marker,GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(h==INVALID_HANDLE_VALUE){EcAccess.Unlock();R17FloorInhibited=true;SharedState_PublishFloor(0);return;}
+    CloseHandle(h);
+    const auto begin=GetTickCount64();
+    const auto begin_ns=R17UtcNs();
+    R17Transport transport;
+    const auto r=r17_floor::sample(transport);
+    const auto end=GetTickCount64();
+    const auto end_ns=R17UtcNs();
+    // Quarantine every subsequent TPFan port transaction before releasing the mutex.
+    // This is NOT proof of safe BIOS handback; automatic activation stays disabled.
+    if(r.inhibit) PortAccess_InhibitEc();
+    if(r.inhibit || !DeleteFileW(marker))R17FloorInhibited=true;
+    EcAccess.Unlock();
+    SharedState_PublishFloor(r.inhibit ? floor_display::Fault :
+        R17FloorInhibited ? 0 : r17_floor::display_word(r,begin,end));
+    char a[9],b[9],before[9],after[9],line[256];
+    R17Hex(r.a,r.a_valid,a);R17Hex(r.b,r.b_valid,b);
+    R17Hex(r.before,r.before_valid,before);R17Hex(r.after,r.after_valid,after);
+    sprintf_s(line,sizeof(line),"EcPair r17-floor v1 %llu,%llu,%llu,%llu,%d,%s,%s,%s,%s,%d",
+        static_cast<unsigned long long>(begin),static_cast<unsigned long long>(end),begin_ns,end_ns,
+        static_cast<int>(r.status),before,after,a,b,R17FloorInhibited?1:0);
+    Trace(line);
 }

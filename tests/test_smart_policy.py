@@ -153,7 +153,9 @@ uint64_t GetTickCount64(){return tick++;}
 constexpr int WM__NEWDATA=1;
 void PostMessage(int,int,int,int){++posted;}
 struct FANCONTROL {
-    bool SmartMsrShadow=false, CpuMsrAttempted=false;
+    bool SmartMsrShadow=false, CpuMsrAttempted=false, R17FloorEnabled=false;
+    int floor_attempts=0;
+    void ObserveR17Floor(){if(R17FloorEnabled)++floor_attempts;}
     unsigned long long CpuWorkerEpoch=0, CpuPollEpoch=0;
     int State=0, hwndDialog=0, ec_ok=1;
     cpu_msr::Frame CpuMsrFrame;
@@ -181,7 +183,10 @@ int main(){
     f.ec_ok=0; assert(f.WorkThread()==0); assert(!f.CpuMsrFrame.valid && f.CpuMsr.resets==1 && f.CpuMsr.samples==2);
     f.ec_ok=1; ++f.CpuPollEpoch; f.WorkThread();
     assert(f.CpuMsr.closes==1 && f.CpuMsr.opens==2 && f.CpuMsr.samples==3 && f.CpuMsrFrame.valid);
-    assert(posted==5);
+    assert(posted==5 && f.floor_attempts==0);
+    f.SmartMsrShadow=false;f.R17FloorEnabled=true;
+    assert(f.WorkThread()==1 && f.floor_attempts==1 && f.CpuMsrFrame.valid);
+    f.ec_ok=0;assert(f.WorkThread()==0 && f.floor_attempts==1);
     assert(f.SmartPoll.worker < f.SmartPoll.ec_done && f.SmartPoll.ec_done < f.SmartPoll.done);
 }
 '''
@@ -534,6 +539,36 @@ int main(){
     assert(g.msg.find("rpm=-1 delta=-1 source=- quality=stale age=0")!=std::string::npos);
     FANCONTROL h;tick=3001;h.ObserveEcTachQuality(true);
     assert(h.msg.find("quality=stale age=2001")!=std::string::npos);
+    // E490 ACPI reads: successful joined frame, matching words, no observed OBF.
+    published=0; tick=2000;
+    FANCONTROL raw; raw.EcTachFrame={1000,1700,{4700,0,0},{4700,0,0}};
+    raw.ObserveEcTachQuality(true);
+    char out[64];
+    tach_display::format(out,sizeof(out),tach_display::render(published,tick,0));
+    assert(std::string(out)=="4700 RPM U");
+    assert(raw.msg.find("quality=unknown")!=std::string::npos);
+    tick=3001;
+    tach_display::format(out,sizeof(out),tach_display::render(published,tick,0));
+    assert(std::string(out)=="4700 U ~2s");
+    tick=6001;
+    tach_display::format(out,sizeof(out),tach_display::render(published,tick,0));
+    assert(std::string(out)=="-- RPM");
+    tick=2000; raw.ObserveEcTachQuality(true);
+    raw.ObserveEcTachQuality(false);
+    assert(published==0);
+    raw.EcTachFrame={1000,1700,{0,0,0},{0,0,0}};
+    raw.ObserveEcTachQuality(true);
+    tach_display::format(out,sizeof(out),tach_display::render(published,tick,0));
+    assert(std::string(out)=="0 RPM U");
+    for (const auto& bad : {
+        ec_tach::Frame{1000,1700,{0,0,0},{100,0,0}},
+        ec_tach::Frame{1000,1700,{4700,0,0},{5000,0,0}},
+        ec_tach::Frame{1000,1700,{65535,0,0},{65535,0,0}},
+        ec_tach::Frame{1000,1700,{4700,-1,0},{4700,0,0}}}) {
+        raw.EcTachFrame=bad; raw.ObserveEcTachQuality(true);
+        assert(published==0);
+    }
+
 }
 '''
     cpp = tmp_path / "tach_observer.cpp"

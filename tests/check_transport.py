@@ -139,6 +139,13 @@ def main():
     names = ["PortAccess_TryReadByte", "PortAccess_TryWriteByte"] if "PortAccess_TryReadByte(" in access else []
     names += ["PortAccess_ReadByte", "PortAccess_WriteByte"]
     functions = [extract(access, name) for name in names]
+    if "static volatile LONG ecInhibited" in access:
+        guard = access[access.index("static volatile LONG ecInhibited"):access.index("bool\nPortAccess_TryReadByte(")]
+        functions.insert(0, """using LONG=long;
+LONG InterlockedExchange(volatile LONG* p,LONG x){LONG v=*p;*p=x;return v;}
+LONG InterlockedCompareExchange(volatile LONG* p,LONG x,LONG e){LONG v=*p;if(v==e)*p=x;return v;}
+""" + guard)
+
     functions += [extract(io, name) for name in ("WaitForAllClear", "WaitForAnySet", "WaitForControllerReady",
                                                   "SendEcCommandAndAddress", "ExecuteEcRead", "ExecuteEcWrite")]
     # Source functions call the injected logging stub, not real Windows IO.

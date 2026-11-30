@@ -38,14 +38,18 @@ Qualified single-fan RPM display (non-TWR, EC telemetry enabled): the engine
 publishes a versioned, aligned 64-bit RPM/quality/acquisition-time snapshot in
 an optional IPC suffix. Legacy offsets, raw diagnostic words, CSV, pipes and
 control inputs are unchanged. The client never reads EC hardware for this UI.
-D = dual confirmed, S = single confirmed, ~Ns = last qualified value aged N
+D = dual confirmed, S = single confirmed, U = two consistent fresh raw words
+with no observed OBF (unverified, display only; U ~Ns when aged over 2 seconds,
+expires after 5 seconds or failed poll),
+~Ns = last qualified value aged N
 whole seconds (not current), -- RPM = unavailable. Failed acquisition marks
 the previous value stale immediately; 2 seconds from oldest acquisition is
 the freshness limit and 5 seconds the display expiry, independent of Cycle.
 A new poll in flight does not refresh the previous timestamp. Existing 500ms
 UI timer reevaluates age even without another successful poll. Suspend/resume
 and Modern S0 exit invalidate the snapshot; the engine publishes enabled/disabled once after configuration. An explicit
-disabled state retains legacy RPM; enabled without a fresh value shows unavailable.
+disabled state retains legacy RPM; enabled without a fresh or retained qualified value or a consistent fresh raw pair
+shows unavailable. Older clients treat the new U quality encoding as unavailable.
 For older mappings or startup before the engine declares its mode, the local
 configuration selects legacy or qualified display. Other modes
 retain their legacy display. No extra EC I/O or polling timer changes.
@@ -61,6 +65,31 @@ routing, client publication boundaries, command acknowledgements, sensor
 quarantine and manual exit. This is orchestration evidence, not real WinAPI
 scheduling, transport or thermal-policy correctness. See the advisory CRAP
 report for individual harness branch coverage; UNKNOWN stays UNKNOWN.
+
+### R17 floor GUI candidate (local-lab #289)
+
+The field PWM floor is present in all four native dialog resources. It is
+refreshed by the existing 500ms UI timer; the client never opens the EC.
+An optional IPC suffix contains one atomic floor/ceiling/tick word, preserving
+prior offsets and mapping compatibility. Display: 25/500, 500/500 MAX,
+old after 60s, -- after 120s or missing evidence; EC FAULT for uncertain
+transport. Only matching bounds (4 bytes per read, not the full 10-byte row) from a completed dual observation with
+restored state qualify. No inferred floor from RPM.
+
+The candidate worker reuses the reviewed strict row56 transport after the
+normal poll and temperature measurement, max one attempted observation per
+60s, stable acknowledged level1, supported platform, durable crash marker.
+No additional process, timer or cloud traffic. Fault-injection tests verify
+both port operations are quarantined after a transport uncertainty; this
+does not establish safe BIOS handback or automatic recovery across restart.
+The hardware producer remains deliberately disabled (no config opt-in) in
+this draft until that safety boundary is qualified. Do not deploy as a
+working live monitor. No actual laptop I/O in the tests.
+
+The monitor trace is separately tagged EcPair r17-floor v1; it is not a full
+row and must not be interpreted as one by the warehouse. The bounds-only
+path retains the before/after state and selector checks. It omits the six
+bytes of target, feedback and output on each of the two reads.
 
 Deferred close coverage: the same exact-source dispatcher harness checks a
 running worker (zero-time wait; no EC access or ownership loss), missing
