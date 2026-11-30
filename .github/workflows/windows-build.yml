@@ -1,8 +1,17 @@
-name: Smart and NVMe isolated acceptance
+name: Qualified Windows acceptance
 on:
+  pull_request:
+    branches: [feat/289-floor-gui, research/289-deployed-qualified-base]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [feat/289-floor-gui]
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: read
+concurrency:
+  group: qa-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   advisory-crap:
     runs-on: ubuntu-24.04
@@ -42,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -50,7 +59,7 @@ jobs:
           python-version: '3.11'
       - name: Verify source and run available focused tests
         env:
-          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
@@ -61,39 +70,148 @@ jobs:
           python tests/check_tach_status.py
           python tests/check_mutex.py
           python tests/check_trace_thread.py
+          python tests/mutation_transport.py
           git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-${{ github.event.pull_request.head.sha || github.sha }}
+          path: qa-artifacts/mutation-transport.json
+          if-no-files-found: error
+          retention-days: 7
   build:
     runs-on: windows-2025-vs2026
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: candidate
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 0ae4893ea16f5664bd6602ccdf8b28c7bf7fba18
-          path: tooling
           persist-credentials: false
       - name: Native cross-process IPC smoke (no hardware access)
         shell: bash
         run: python candidate/tests/windows_ipc_smoke.py
-      - name: Reuse existing x64 build and inventory script
+      - name: Build x64 and inventory exact source
         shell: bash
         env:
-          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           cd candidate
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          mkdir -p tools/ci
-          cp ../tooling/tools/ci/build_windows.py tools/ci/
           python tools/ci/build_windows.py
           git diff --exit-code
       - uses: actions/upload-artifact@v4
         with:
-          name: smart-nvme-x64-${{ github.sha }}
+          name: smart-nvme-x64-${{ github.event.pull_request.head.sha || github.sha }}
           path: candidate/build-artifact/
+          if-no-files-found: error
+          retention-days: 7
+
+  lint-tooling:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install native formatter and workflow linter
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-format-18
+          clang-format-18 --version
+          curl -fsSL --retry 3 -o /tmp/actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          tar -xzf /tmp/actionlint.tgz -C /tmp actionlint
+          /tmp/actionlint -version
+          /tmp/actionlint -color
+      - name: Inventory inherited C++ formatting
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 tools/ci/audit_format.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: formatting-${{ github.event.pull_request.head.sha || github.sha }}
+          path: qa-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
+  audit-cppcheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install Cppcheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cppcheck
+          cppcheck --version
+      - name: Analyze all tracked C++ translation units
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 tools/ci/audit_cppcheck.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cppcheck-${{ github.event.pull_request.head.sha || github.sha }}
+          path: qa-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
+  audit-msvc:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Native MSVC analysis
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python tools/ci/analyze_windows.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: msvc-analysis-${{ github.event.pull_request.head.sha || github.sha }}
+          path: qa-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
+  gate-review:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Require exact-head Codex review
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/ci/review_gate.py
+  build-win32:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build Win32 without running the application
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python tools/ci/build_windows.py --platform Win32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tpfan-win32-${{ github.event.pull_request.head.sha || github.sha }}
+          path: build-artifact/
           if-no-files-found: error
           retention-days: 7

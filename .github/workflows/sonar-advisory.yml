@@ -1,0 +1,54 @@
+name: SonarQube advisory analysis
+on:
+  push:
+    branches:
+      - main
+      - research/289-deployed-qualified-base
+      - feat/289-floor-gui
+  pull_request:
+    branches:
+      - main
+      - research/289-deployed-qualified-base
+      - feat/289-floor-gui
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sonar-advisory:
+    if: >-
+      vars.SONAR_CI_ENABLED == 'true' &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source identity
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad
+        id: auth
+        with:
+          project-key: TeaShaman-cyber_TPFanCtrl2
+          export-env: false
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
+        env:
+          SONAR_TOKEN: ${{ steps.auth.outputs.sonar-token }}
+        with:
+          # AutoConfig static analysis: GCC extracted harness evidence is not
+          # a qualified full Windows build coverage report.
+          args: >
+            -Dsonar.organization=teashaman-cyber
+            -Dsonar.projectKey=TeaShaman-cyber_TPFanCtrl2
+            -Dsonar.scm.revision=${{ github.event.pull_request.head.sha || github.sha }}
+            -Dsonar.coverage.exclusions=**/*
+            -Dsonar.qualitygate.wait=false
