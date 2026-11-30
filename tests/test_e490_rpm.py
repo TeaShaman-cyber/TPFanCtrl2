@@ -24,7 +24,7 @@ int main(){
 }
 ''')
     exe=tmp_path/"rpm"
-    subprocess.run(["g++","-std=c++17","-Wall","-Wextra","-Werror","-I",str(ROOT/"fancontrol"),str(src),"-o",str(exe)],check=True)
+    subprocess.run(["g++","-std=c++14","-Wall","-Wextra","-Werror","-I",str(ROOT/"fancontrol"),str(src),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 def test_parent_guard():
     spec=importlib.util.spec_from_file_location("pilot",ROOT/"tools/e490/rpm_pilot.py")
