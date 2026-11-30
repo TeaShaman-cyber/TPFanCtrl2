@@ -99,3 +99,22 @@ stop dispatch. Pending close suppresses normal poll dispatch and preserves
 retry timers until a dismissal is queued. These are fake WinAPI checks, not
 proof of cancellation of blocked driver I/O, timely BIOS handback, actual
 SCM shutdown, or safe destructor behavior on every exit path.
+
+### Upstream v2.8.1 integration (local-lab #350)
+
+The qualified branch records upstream tag v2.8.1 (8db499b) as a merge parent.
+The four SetFan failures fixed by upstream aab5336 are covered by the existing
+command harness. Preserve the fork's checked selector readback, per-fan state,
+FanCommandPending and immediate exit after a failed I/O operation. Retry only a
+completed round with mismatching readback; upstream instead retries failed
+operations up to five times. Neither implementation proves physical ownership.
+
+Deliberate conflict resolution for upstream 209e1e5: retain the fork's opt-in
+three-valued readiness observations and paired raw evidence, not upstream's
+unconditional sample rejection/retry policy. The latter would change qualified
+polling, including E490's observed missing OBF and unverified display path.
+The existing revision probe, sensor classification, transport error handling and
+selector-before-status ordering stay intact. The exact upstream stale-sample
+policy remains a separate hardware qualification experiment, not enabled by
+this merge. The version metadata tracks the upstream baseline; this is still
+the Theseus fork, not an official upstream binary. No deployment is implied.
