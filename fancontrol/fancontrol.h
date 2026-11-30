@@ -34,8 +34,8 @@
 #include "cpu_msr_win.h"
 #include "nvme_monitor.h"
 
-constexpr const char* FANCONTROLVERSIONS = "2.7.0 Single Fan";
-constexpr const char* FANCONTROLVERSIOND = "2.7.0 Dual Fan";
+constexpr const char* FANCONTROLVERSIONS = "2.8.1 Single Fan";
+constexpr const char* FANCONTROLVERSIOND = "2.8.1 Dual Fan";
 
 //Pipe name format - \\.\pipe\pipename
 #define g_szPipeName "\\\\.\\Pipe\\TPFanControl01"  //Name given to the pipe

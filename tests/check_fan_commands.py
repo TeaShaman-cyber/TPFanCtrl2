@@ -105,12 +105,12 @@ int main(){
   check(f.ReadEcRaw(&a)&&f.ReadEcRaw(&b)&&f.revisionReads==1&&f.EcRevision==-2&&a.Sensors[10]==55,"unqualified revision stays unknown and preserves legacy policy");}
  {FANCONTROL f;FANCONTROL::FCSTATE a;check(f.ReadEcRaw(&a)&&f.revisionReads==0,"disabled external sensors do not probe revision");}
  {FANCONTROL f;check(f.SetFan("Manual",5,false)&&!f.locked,"ordinary manual command");}
- {FANCONTROL f;f.scenario=1;check(!f.SetFan("Manual",5,false),"failed write not confirmed by old matching byte");}
+ {FANCONTROL f;f.scenario=1;check(!f.SetFan("Manual",5,false)&&f.levelWrites==1&&f.FanCommandPending&&!f.locked,"failed write not confirmed or blindly retried");}
  {FANCONTROL f;f.scenario=2;check(!f.SetFan("Manual",5,false),"failed read not confirmed by stale state");}
- {FANCONTROL f;f.SingleFan=false;f.scenario=3;check(!f.SetFan("Manual",5,false),"both fans must match");}
+ {FANCONTROL f;f.SingleFan=false;f.scenario=3;check(!f.SetFan("Manual",5,false)&&f.levelWrites==10&&f.FanCommandPending&&!f.locked,"completed mismatching dual round retries at most five times");}
  {FANCONTROL f;check(f.SetFan("Manual",5,false)&&f.selectorWrites==0,"single fan does not write selector");}
  {FANCONTROL f;f.SingleFan=false;f.scenario=5;check(!f.SetFan("Manual",5,false),"failed selector not confirmed");}
- {FANCONTROL f;f.State.FanCtrl=0x80;f.scenario=2;check(!f.SetFan("BIOS",0x80,true)&&!f.FinalSeen,"failed handback does not mark final");}
+ {FANCONTROL f;f.State.FanCtrl=0x80;f.scenario=2;check(!f.SetFan("BIOS",0x80,true)&&!f.FinalSeen&&f.FanCommandPending&&f.levelWrites==1&&!f.locked,"failed handback stays pending without blind retry");}
  {FANCONTROL f;f.scenario=6;check(f.SetFan("Manual",5,false)&&f.reads==2,"retry after confirmed mismatch");}
  {FANCONTROL f;f.State.FanCtrl=5;f.level[0]=4;check(f.SetFan("BIOS",0x80,true)&&f.FinalSeen&&(unsigned char)f.State.FanCtrl==0x80,"successful fresh handback");}
  {FANCONTROL f;f.ActiveMode=false;check(!f.SetFan("Manual",5,false)&&f.levelWrites==0&&f.selectorWrites==0,"passive command is ignored");}
