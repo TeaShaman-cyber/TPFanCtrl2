@@ -239,6 +239,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="approot.cpp" />
+    <ClCompile Include="e490_rpm_win.cpp" />
     <ClCompile Include="dynamicicon.cpp" />
     <ClCompile Include="fancontrol.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Use</PrecompiledHeader>
@@ -277,6 +278,7 @@
     <ClInclude Include="approot.h" />
     <ClInclude Include="dynamicicon.h" />
     <ClInclude Include="fancontrol.h" />
+    <ClInclude Include="e490_rpm.h" />
     <ClInclude Include="portaccess.h" />
     <ClInclude Include="res\resource.h" />
     <ClInclude Include="sharedstate.h" />

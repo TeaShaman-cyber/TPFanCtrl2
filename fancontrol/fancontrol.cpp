@@ -132,6 +132,7 @@ FANCONTROL::FANCONTROL(HINSTANCE hinstapp)
 	InitSmartLevels();
 	this->ReadConfig("TPFanControl.ini");
 	if (!g_clientMode) SharedState_SetQualifiedTachEnabled(this->QualifiedTachDisplayEnabled());
+	InitE490Rpm();
 	InitDialogWindow();
 	HandleStartupDelay();
 	SubscribePowerEvents();
@@ -252,6 +253,7 @@ void FANCONTROL::InitDialogWindow() {
 				SendMessageA(hCB, CB_ADDSTRING, 0, (LPARAM)"7");
 				SendMessageA(hCB, CB_ADDSTRING, 0, (LPARAM)"0x40 (max)");
 				SendMessageA(hCB, CB_ADDSTRING, 0, (LPARAM)"0x80 (BIOS)");
+                if(E490RpmEnabled)for(auto label:e490_rpm::labels)SendMessageA(hCB,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
 				char mbuf[16];
 				_itoa_s(this->ManFanSpeed, mbuf, 10);
 				SetWindowTextA(hCB, mbuf);
@@ -480,6 +482,7 @@ void FANCONTROL::HandleModernStandbyEvent(EVT_HANDLE hEvent) {
 		if (xml.find(L"<EventID>506</EventID>") != std::wstring::npos) {
 			this->isModernS0State = true;
 			this->Trace("Detected Modern S0 Entry");
+            if(E490RpmOwnsEc())RequestE490Stop();
 			if (this->savedMode == -1)
 				this->savedMode = this->CurrentMode;
 
@@ -765,6 +768,7 @@ ULONG FANCONTROL::DlgProc(HWND hwnd, ULONG msg, WPARAM mp1, LPARAM mp2) {
 			TryClose();
 			break;
 		}
+		if (PollE490Rpm()) break;
 		// a client has no port access, so it hands the change to the engine
 		if (g_clientMode)
 			this->SendCommand(-1);
@@ -1261,6 +1265,7 @@ void FANCONTROL::ScheduleRestore() {
 //  WM_POWERBROADCAST handler
 //-------------------------------------------------------------------------
 ULONG FANCONTROL::OnPowerBroadcast(WPARAM mp1, LPARAM mp2) {
+	if (mp1 == PBT_APMSUSPEND && E490RpmOwnsEc()){RequestE490Stop();ModeToDialog(1);savedMode=1;}
 	if (mp1 == PBT_APMSUSPEND || mp1 == PBT_APMRESUMEAUTOMATIC) {
 		this->NvmeMonitor.invalidate();
 		++this->CpuEpoch;
@@ -1353,6 +1358,7 @@ ULONG FANCONTROL::OnEndSession(WPARAM ending) {
 //  WM__NEWDATA handler
 //-------------------------------------------------------------------------
 void FANCONTROL::PollTimerTick() {
+    if(!m_needClose && PollE490Rpm())return;
 	if (m_needClose) {
 		TryClose();
 		return;
@@ -1606,6 +1612,7 @@ ULONG FANCONTROL::OnTaskbarNotify(LPARAM mp2) {
 //-------------------------------------------------------------------------
 bool FANCONTROL::TryClose(bool sessionEnding) {
 	if (m_closeCommitted) return true;
+    if(E490RpmOwnsEc()){m_needClose=true;RequestE490Stop();PollE490Rpm();return false;}
 	const bool firstRequest = !m_needClose;
 	m_needClose = true;
 	// Keep worker ownership until it exits. Interactive close retries on

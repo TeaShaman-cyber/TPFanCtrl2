@@ -25,6 +25,8 @@
 #include "winstuff.h"
 #include "TaskbarTextIcon.h"
 #include <deque>
+#include <atomic>
+#include "e490_rpm.h"
 #include <mutex>
 #include <string>
 #include "smart_shadow.h"
@@ -286,6 +288,15 @@ protected:
 	bool ApplyDialogControl(bool joined);
 	void TraceDialogModeChange();
 	bool RunManualDialogControl(bool reconcile);
+    bool E490RpmEnabled=false, E490RpmChanging=false;
+    std::atomic<bool> E490RpmDelegated{false};
+    HANDLE E490RpmProcess=nullptr;
+    int E490RpmTarget=0;
+    bool E490RpmOwnsEc() const {return E490RpmDelegated.load();}
+    void InitE490Rpm();
+    bool StartE490Rpm(int rpm);
+    void RequestE490Stop();
+    bool PollE490Rpm();
 
 	smart_policy::Shadow SmartShadow;
 	smart_policy::Live SmartLive;

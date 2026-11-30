@@ -1,5 +1,12 @@
 void deliver(FANCONTROL& f, WPARAM ok){worker_exit=ok;f.OnNewData(ok);}
 int main(){
+    {reset_fixture();FANCONTROL f;f.hThread=0;f.delegated=true;
+     f.GetDataMessage();f.PollTimerTick();
+     assert(f.workers_created==0&&poll_posts==0&&f.commands.empty());
+     assert(!f.TryClose()&&f.rpm_stops==1&&f.commands.empty());}
+    {reset_fixture();FANCONTROL f;f.CurrentMode=3;manual="2800 RPM";f.rpm_start_ok=true;
+     assert(f.RunManualDialogControl(false)&&f.rpm_starts==1&&f.delegated&&f.commands.empty());}
+
     // No message delivered: timer reaps only a completed worker.
     {reset_fixture();FANCONTROL f;f.Log2csv=1;wait_result=WAIT_TIMEOUT;f.PollTimerTick();
      assert(f.hThread==1&&poll_posts==0&&closes==0&&f.csv_calls==1);
