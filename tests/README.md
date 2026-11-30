@@ -38,14 +38,18 @@ Qualified single-fan RPM display (non-TWR, EC telemetry enabled): the engine
 publishes a versioned, aligned 64-bit RPM/quality/acquisition-time snapshot in
 an optional IPC suffix. Legacy offsets, raw diagnostic words, CSV, pipes and
 control inputs are unchanged. The client never reads EC hardware for this UI.
-D = dual confirmed, S = single confirmed, ~Ns = last qualified value aged N
+D = dual confirmed, S = single confirmed, U = two consistent fresh raw words
+with no observed OBF (unverified, display only; U ~Ns when aged over 2 seconds,
+expires after 5 seconds or failed poll),
+~Ns = last qualified value aged N
 whole seconds (not current), -- RPM = unavailable. Failed acquisition marks
 the previous value stale immediately; 2 seconds from oldest acquisition is
 the freshness limit and 5 seconds the display expiry, independent of Cycle.
 A new poll in flight does not refresh the previous timestamp. Existing 500ms
 UI timer reevaluates age even without another successful poll. Suspend/resume
 and Modern S0 exit invalidate the snapshot; the engine publishes enabled/disabled once after configuration. An explicit
-disabled state retains legacy RPM; enabled without a fresh value shows unavailable.
+disabled state retains legacy RPM; enabled without a fresh or retained qualified value or a consistent fresh raw pair
+shows unavailable. Older clients treat the new U quality encoding as unavailable.
 For older mappings or startup before the engine declares its mode, the local
 configuration selects legacy or qualified display. Other modes
 retain their legacy display. No extra EC I/O or polling timer changes.
