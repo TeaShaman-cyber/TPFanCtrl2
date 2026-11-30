@@ -102,7 +102,10 @@ SCM shutdown, or safe destructor behavior on every exit path.
 
 ### Upstream v2.8.1 integration (local-lab #350)
 
-The qualified branch records upstream tag v2.8.1 (8db499b) as a merge parent.
+Sync target: upstream tag v2.8.1 (8db499b). Verify ancestry on the real
+remote PR head with `git merge-base --is-ancestor 8db499b <head>` after
+fetching the upstream tag. A patch-only review checkout need not preserve
+the actual remote commit graph.
 The four SetFan failures fixed by upstream aab5336 are covered by the existing
 command harness. Preserve the fork's checked selector readback, per-fan state,
 FanCommandPending and immediate exit after a failed I/O operation. Retry only a
