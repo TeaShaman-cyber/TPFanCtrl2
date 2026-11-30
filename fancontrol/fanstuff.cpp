@@ -1023,7 +1023,7 @@ void FANCONTROL::ObserveEcTachQuality(bool poll_ok) {
     const bool ordered = this->SmartPoll.ordered(0, now) &&
         this->SmartPoll.worker <= f.begin && f.end <= this->SmartPoll.ec_done;
     const auto q = ec_tach::assess(f, now, epoch, poll_ok && ordered, 2000);
-    SharedState_PublishQualifiedTach(tach_display::update(SharedState_ReadQualifiedTach(),q,f.begin));
+    SharedState_PublishQualifiedTach(tach_display::update_observed(SharedState_ReadQualifiedTach(),q,f));
     if (!report) return;
     char msg[160];
     // EcPair prefix keeps this in the existing diagnostic archive allowlist.

@@ -539,6 +539,36 @@ int main(){
     assert(g.msg.find("rpm=-1 delta=-1 source=- quality=stale age=0")!=std::string::npos);
     FANCONTROL h;tick=3001;h.ObserveEcTachQuality(true);
     assert(h.msg.find("quality=stale age=2001")!=std::string::npos);
+    // E490 ACPI reads: successful joined frame, matching words, no observed OBF.
+    published=0; tick=2000;
+    FANCONTROL raw; raw.EcTachFrame={1000,1700,{4700,0,0},{4700,0,0}};
+    raw.ObserveEcTachQuality(true);
+    char out[64];
+    tach_display::format(out,sizeof(out),tach_display::render(published,tick,0));
+    assert(std::string(out)=="4700 RPM U");
+    assert(raw.msg.find("quality=unknown")!=std::string::npos);
+    tick=3001;
+    tach_display::format(out,sizeof(out),tach_display::render(published,tick,0));
+    assert(std::string(out)=="4700 U ~2s");
+    tick=6001;
+    tach_display::format(out,sizeof(out),tach_display::render(published,tick,0));
+    assert(std::string(out)=="-- RPM");
+    tick=2000; raw.ObserveEcTachQuality(true);
+    raw.ObserveEcTachQuality(false);
+    assert(published==0);
+    raw.EcTachFrame={1000,1700,{0,0,0},{0,0,0}};
+    raw.ObserveEcTachQuality(true);
+    tach_display::format(out,sizeof(out),tach_display::render(published,tick,0));
+    assert(std::string(out)=="0 RPM U");
+    for (const auto& bad : {
+        ec_tach::Frame{1000,1700,{0,0,0},{100,0,0}},
+        ec_tach::Frame{1000,1700,{4700,0,0},{5000,0,0}},
+        ec_tach::Frame{1000,1700,{65535,0,0},{65535,0,0}},
+        ec_tach::Frame{1000,1700,{4700,-1,0},{4700,0,0}}}) {
+        raw.EcTachFrame=bad; raw.ObserveEcTachQuality(true);
+        assert(published==0);
+    }
+
 }
 '''
     cpp = tmp_path / "tach_observer.cpp"
