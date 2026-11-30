@@ -486,7 +486,7 @@ bool FANCONTROL::RunManualDialogControl(bool reconcile) {
 		else
 			::GetWindowTextA(::GetDlgItem(this->hwndDialog, 8310), manlevel, sizeof(manlevel));
 
-    if(const int rpm=e490_rpm::target(manlevel)){
+    if(const int rpm=E490RpmEnabled ? e490_rpm::target(manlevel) : 0){
         const bool started=StartE490Rpm(rpm);
         if(!started){ModeToDialog(1);CurrentMode=1;Trace("E490 RPM: activation refused");}
         return started;

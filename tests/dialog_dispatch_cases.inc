@@ -4,8 +4,10 @@ int main(){
      f.GetDataMessage();f.PollTimerTick();
      assert(f.workers_created==0&&poll_posts==0&&f.commands.empty());
      assert(!f.TryClose()&&f.rpm_stops==1&&f.commands.empty());}
-    {reset_fixture();FANCONTROL f;f.CurrentMode=3;manual="2800 RPM";f.rpm_start_ok=true;
+    {reset_fixture();FANCONTROL f;f.CurrentMode=3;manual="2800 RPM";f.rpm_start_ok=true;f.E490RpmEnabled=true;
      assert(f.RunManualDialogControl(false)&&f.rpm_starts==1&&f.delegated&&f.commands.empty());}
+    {reset_fixture();FANCONTROL f;f.CurrentMode=3;manual="2800 RPM";
+     assert(!f.RunManualDialogControl(false)&&f.rpm_starts==0&&f.commands.empty());}
 
     // No message delivered: timer reaps only a completed worker.
     {reset_fixture();FANCONTROL f;f.Log2csv=1;wait_result=WAIT_TIMEOUT;f.PollTimerTick();

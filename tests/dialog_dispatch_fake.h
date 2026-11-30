@@ -67,7 +67,7 @@ void GetWindowTextA(int,char* b,size_t n){strcpy_s(b,n,manual.c_str());}
 
 #include "e490_rpm.h"
 struct FANCONTROL {
-    bool delegated=false, rpm_start_ok=false;
+    bool delegated=false, rpm_start_ok=false, E490RpmEnabled=false;
     int rpm_starts=0, rpm_stops=0, rpm_polls=0;
     bool E490RpmOwnsEc() const{return delegated;}
     bool StartE490Rpm(int){++rpm_starts;delegated=rpm_start_ok;return rpm_start_ok;}

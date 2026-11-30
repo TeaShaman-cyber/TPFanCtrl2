@@ -903,7 +903,7 @@ ULONG FANCONTROL::OnTimer(WPARAM timerId) {
 	case 2: { // update window title
 		this->RefreshTachDisplay();
 		this->RefreshFloorDisplay();
-		if (this->CurrentMode == 3 && this->MaxTemp > this->ManModeExitInternal) {
+		if (this->CurrentMode == 3 && !E490RpmOwnsEc() && this->MaxTemp > this->ManModeExitInternal) {
 			this->ModeToDialog(2);
 			::PostMessage(this->hwndDialog, WM__GETDATA, 0, 0);
 		}
