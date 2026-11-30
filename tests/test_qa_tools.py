@@ -44,3 +44,11 @@ def test_review_rejects_findings_and_unknown():
     assert review_state([[receipt("a", unresolved=True)]], "a") == "findings"
     assert review_state([[receipt("a", unresolved=None)]], "a") == "unknown"
     assert review_state([[receipt("a"), receipt("a", "running")]], "a") == "running"
+
+
+def test_build_platform_uses_literal_switch():
+    from build_windows import platform_switch
+    assert platform_switch("x64") == "/p:Platform=x64"
+    assert platform_switch("Win32") == "/p:Platform=Win32"
+    with pytest.raises(ValueError):
+        platform_switch("x64 /p:RunCodeAnalysis=false")

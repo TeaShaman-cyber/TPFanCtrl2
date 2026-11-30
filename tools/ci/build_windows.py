@@ -11,6 +11,14 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def platform_switch(platform):
+    if platform == "x64":
+        return "/p:Platform=x64"
+    if platform == "Win32":
+        return "/p:Platform=Win32"
+    raise ValueError("unsupported build platform")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--platform", choices=("x64", "Win32"), default="x64")
@@ -28,7 +36,7 @@ def main():
     subprocess.run([msbuild[0], "-version"], check=True)
     subprocess.run([
         msbuild[0], "fancontrol/fancontrol.sln", "/p:Configuration=Release",
-        f"/p:Platform={platform}", "/m", "/v:minimal",
+        platform_switch(platform), "/m", "/v:minimal",
     ], cwd=ROOT, check=True)
     fan = ROOT / "fancontrol"
     binaries = list((fan / ("x64/Release" if platform == "x64" else "Release")).glob("*.exe"))

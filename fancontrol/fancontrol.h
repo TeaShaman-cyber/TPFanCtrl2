@@ -126,6 +126,7 @@ protected:
 	ec_temp::HeatConfirmation EcHeat;
 	bool QualifiedThermalActive=false, ThermalAllowDecrease=true, ThermalFault=false;
 	int ControlEcMax=0;
+	unsigned ThermalSlotMask() const;
 	void QualifyThermalInput(bool joined);
 	unsigned long long LastEcAuditLog = 0;
 	ec_temp::Frame EcTempFrame{}; // worker publishes, joined dialog consumes
@@ -393,6 +394,7 @@ protected:
 
 	// portio.cpp
 
+	int* EcReadReadySlot(unsigned char offset, bool& secondary);
 	bool ReadByteFromEC(int offset, char* pdata, bool forceStrict=false);
 
 	bool WriteByteToEC(int offset, char data);

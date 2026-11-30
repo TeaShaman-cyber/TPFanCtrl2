@@ -513,11 +513,7 @@ bool FANCONTROL::RunManualDialogControl(bool reconcile) {
 //-------------------------------------------------------------------------
 //  smart fan control depending on temperature
 //-------------------------------------------------------------------------
-void FANCONTROL::QualifyThermalInput(bool joined) {
-    ControlEcMax=MaxTemp; ThermalAllowDecrease=true; ThermalFault=false;
-    QualifiedThermalActive=SmartLive.enabled() && SingleFan && !UseTWR && EcTelemetryWaitMs>=0;
-    for(int i=0;i<12;++i) if(SensorOffset[i].offs!=0) QualifiedThermalActive=false;
-    if(!QualifiedThermalActive) {EcHeat.reset();return;}
+unsigned FANCONTROL::ThermalSlotMask() const {
     char list[128], what[16];
     sprintf_s(list,sizeof(list),"|%s|",IgnoreSensors);
     for(char* p=list;*p;++p) if(*p==',') *p='|';
@@ -526,6 +522,15 @@ void FANCONTROL::QualifyThermalInput(bool joined) {
         sprintf_s(what,sizeof(what),"|%s|",State.SensorName[i]);
         if(!strstr(list,what) && !(ErraticSensorGuard && SensorErratic[i])) mask|=1u<<i;
     }
+    return mask;
+}
+
+void FANCONTROL::QualifyThermalInput(bool joined) {
+    ControlEcMax=MaxTemp; ThermalAllowDecrease=true; ThermalFault=false;
+    QualifiedThermalActive=SmartLive.enabled() && SingleFan && !UseTWR && EcTelemetryWaitMs>=0;
+    for(int i=0;i<12;++i) if(SensorOffset[i].offs!=0) QualifiedThermalActive=false;
+    if(!QualifiedThermalActive) {EcHeat.reset();return;}
+    const unsigned mask=ThermalSlotMask();
     const auto now=GetTickCount64();
     const bool fresh=joined && CpuPollEpoch==CpuEpoch && !isPowerSuspendState &&
         SmartPoll.ordered(0,now) && SmartPoll.worker<=EcSlots.begin &&
