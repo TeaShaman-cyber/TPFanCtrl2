@@ -28,6 +28,7 @@ extern bool g_clientMode;
 constexpr auto TP_ECOFFSET_FAN		  = (char)0x2F;    // 1 byte (binary xyzz zzz);
 constexpr auto TP_ECOFFSET_FANSPEED	  = (char)0x84;    // 16 bit word, lo/hi byte;
 constexpr auto TP_ECOFFSET_TEMP0	  = (char)0x78;	 // 8 temp sensor bytes from here;
+constexpr auto TP_ECOFFSET_FUNCREV = (char)0xEF;
 constexpr auto TP_ECOFFSET_TEMP1	  = (char)0xC0;	 // 4 temp sensor bytes from here;
 constexpr auto TP_ECOFFSET_FAN_SWITCH = (char)0x31;
 constexpr auto TP_ECVALUE_SELFAN1	  = (char)0x0000;
@@ -521,7 +522,7 @@ void FANCONTROL::QualifyThermalInput(bool joined) {
     sprintf_s(list,sizeof(list),"|%s|",IgnoreSensors);
     for(char* p=list;*p;++p) if(*p==',') *p='|';
     unsigned mask=0;
-    for(int i=0;i<(NoExtSensor?8:12);++i) {
+    for(int i=0;i<(ExtendedSensorsEnabled()?12:8);++i) {
         sprintf_s(what,sizeof(what),"|%s|",State.SensorName[i]);
         if(!strstr(list,what) && !(ErraticSensorGuard && SensorErratic[i])) mask|=1u<<i;
     }
@@ -1261,12 +1262,23 @@ bool FANCONTROL::ReadEcRaw(FCSTATE* pfcstate) {
 			idxtemp++;
 		}
 
-		for (i = 0; i < 4; i++) {    // temp sensors 0xC0 - 0xC4
+        // Upstream 2a74ca2: from revision 3 these are not temperatures.
+        // A compatibility read without OBF cannot establish the revision.
+        if (!NoExtSensor && EcRevision == -1) {
+            char rev;
+            EcRevision = ReadByteFromEC(TP_ECOFFSET_FUNCREV, &rev, true) ?
+                static_cast<unsigned char>(rev) : -2;
+            char message[128];
+            sprintf_s(message,sizeof(message),"EC functional revision %d (-2 unknown); extended sensors %s",
+                EcRevision,ExtendedSensorsEnabled()?"enabled":"disabled");
+            Trace(message);
+        }
+        for (i = 0; i < 4; i++) {    // temp sensors 0xC0 - 0xC3
 			pfcstate->SensorAddr[idxtemp] = TP_ECOFFSET_TEMP1 + i;
 
 			pfcstate->SensorName[idxtemp] = "n/a";
 
-			if (!this->NoExtSensor) {
+			if (ExtendedSensorsEnabled()) {
 				pfcstate->SensorName[idxtemp] = this->gSensorNames[idxtemp];
 
 				if (ReadByteFromEC(TP_ECOFFSET_TEMP1 + i, &pfcstate->Sensors[idxtemp])) {

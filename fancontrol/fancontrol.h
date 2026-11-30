@@ -111,6 +111,8 @@ protected:
 	int IconCycle;
 	int ReIcCycle;
 	int NoExtSensor;
+    int EcRevision=-1; // -1 unprobed, -2 unqualified
+    bool ExtendedSensorsEnabled() const {return !NoExtSensor && EcRevision<3;}
 	int FanSpeedLowByte;
 	int ActiveMode;
 	int SingleFan;
@@ -391,7 +393,7 @@ protected:
 
 	// portio.cpp
 
-	bool ReadByteFromEC(int offset, char* pdata);
+	bool ReadByteFromEC(int offset, char* pdata, bool forceStrict=false);
 
 	bool WriteByteToEC(int offset, char data);
 

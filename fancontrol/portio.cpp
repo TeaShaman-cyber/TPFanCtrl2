@@ -347,7 +347,7 @@ ExecuteEcWrite(const EcOpContext& ctx) {
 // read a byte from the embedded controller (EC) via port io 
 //-------------------------------------------------------------------------
 bool
-FANCONTROL::ReadByteFromEC(int offset, char* pdata) {
+FANCONTROL::ReadByteFromEC(int offset, char* pdata, bool forceStrict) {
 	char traceText[TRACE_BUFFER_SIZE] = "";
 
 	const UCHAR ecOffset = static_cast<UCHAR>(offset);
@@ -377,7 +377,7 @@ FANCONTROL::ReadByteFromEC(int offset, char* pdata) {
                 ready = &this->EcExtraReady[8+ecOffset-0xc0]; secondary = true;
             }
 		}
-		if (ExecuteEcRead(ctx, *pdata, this->StrictEcReadObf,
+		if (ExecuteEcRead(ctx, *pdata, this->StrictEcReadObf || forceStrict,
 		    ready ? (secondary ? 0 : this->EcAuditWaitMs) : -1, ready)) {
 			if (i > 0) {
 				sprintf_s(traceText, sizeof(traceText),
