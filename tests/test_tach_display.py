@@ -124,6 +124,7 @@ void SharedState_PublishQualifiedTach(uint64_t w){published=w;}
 void SetDlgItemText(int,int id,const char* s){assert(id==8102);text=s;}
 struct FANCONTROL {
     bool SingleFan=true,UseTWR=false;
+    bool E490RpmOwnsEc()const{return false;}
     int EcTelemetryWaitMs=0,hwndDialog=1,fan1speed=1234,fan2speed=5678;
     uint64_t TachDisplayCutoff=0;
     bool QualifiedTachDisplayEnabled() const;

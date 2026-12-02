@@ -88,6 +88,8 @@ public:
  }
  bool ExtendedSensorsEnabled() const {return !NoExtSensor && EcRevision<3;}
  bool SelectFan(char);
+ bool E490RpmOwnsEc(){return false;}
+ void RequestE490Stop(){}
  bool SetFan(const char*,int,bool=false);
  bool ReadEcRaw(FCSTATE*);
  bool SampleMatch(FCSTATE*,FCSTATE*);

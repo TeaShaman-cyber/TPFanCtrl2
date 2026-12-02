@@ -90,6 +90,7 @@ bool FANCONTROL::QualifiedTachDisplayEnabled() const {
 }
 
 void FANCONTROL::RefreshTachDisplay() {
+    if(E490RpmOwnsEc())return;
     if (!this->QualifiedTachDisplayEnabled()) return;
     char text[64];
     tach_display::format(text,sizeof(text),tach_display::render(
@@ -441,7 +442,7 @@ bool FANCONTROL::ApplyDialogControl(bool joined) {
 	if (joined) this->LogJointPoll(true, jointNow, jointMode, jointLevel, jointAck, jointMax, ok != 0);
 	this->PreviousMode = this->CurrentMode;
 
-	if (this->CurrentMode == 3) {
+	if (this->CurrentMode == 3 && !E490RpmOwnsEc()) {
         int exitTemp=this->MaxTemp;
         bool exitManual=false;
         if (this->QualifiedThermalActive) {
@@ -486,6 +487,11 @@ bool FANCONTROL::RunManualDialogControl(bool reconcile) {
 		else
 			::GetWindowTextA(::GetDlgItem(this->hwndDialog, 8310), manlevel, sizeof(manlevel));
 
+    if(const int rpm=E490RpmEnabled ? e490_rpm::target(manlevel) : 0){
+        const bool started=StartE490Rpm(rpm);
+        if(!started){ModeToDialog(1);CurrentMode=1;Trace("E490 RPM: activation refused");}
+        return started;
+    }
 	int speedVal;
 
 	if (manlevel[0] == 'x' && manlevel[1] == '\'') {
@@ -794,6 +800,7 @@ bool FANCONTROL::SelectFan(char fan) {
 }
 
 bool FANCONTROL::SetFan(const char* source, int fanctrl, bool final) {
+    if(E490RpmOwnsEc()){RequestE490Stop();return false;}
 	char obuf[256] = "",
 		 obuf2[256],
 		 datebuf[128];
@@ -884,6 +891,7 @@ bool FANCONTROL::SetFan(const char* source, int fanctrl, bool final) {
 }
 
 bool FANCONTROL::SetHdw(const char* source, int hdwctrl, int HdwOffset, int AnyWayBit) {
+    if(E490RpmOwnsEc())return false;
 	char obuf[256] = "",
 		 obuf2[256],
 		 datebuf[128],

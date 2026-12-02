@@ -65,7 +65,14 @@ int GetDlgItem(int,int id){return id;}
 void GetDlgItemText(int,int,char* b,size_t n){strcpy_s(b,n,manual.c_str());}
 void GetWindowTextA(int,char* b,size_t n){strcpy_s(b,n,manual.c_str());}
 
+#include "e490_rpm.h"
 struct FANCONTROL {
+    bool delegated=false, rpm_start_ok=false, E490RpmEnabled=false;
+    int rpm_starts=0, rpm_stops=0, rpm_polls=0;
+    bool E490RpmOwnsEc() const{return delegated;}
+    bool StartE490Rpm(int){++rpm_starts;delegated=rpm_start_ok;return rpm_start_ok;}
+    void RequestE490Stop(){++rpm_stops;}
+    bool PollE490Rpm(){++rpm_polls;return delegated;}
     struct FCSTATE {
         char FanCtrl=1,Fan2Ctrl=1,Fan1SpeedLo=0x5b,Fan1SpeedHi=9,Fan2SpeedLo=0x5b,Fan2SpeedHi=9;
         char Sensors[12]{};
