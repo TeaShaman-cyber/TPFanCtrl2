@@ -20,6 +20,7 @@ struct Config {
 	double urgent, recover;
 	unsigned long long recovery_ms;
 	unsigned long long hot_rise_ms; // 0 preserves fixed rise dwell
+	unsigned long long min_stop_residency_ms; // 0 preserves existing stop behavior
 };
 struct Sample {
 	unsigned long long time_ms;
@@ -111,6 +112,7 @@ public:
 	    emergency_level_(emergency_level) {}
 	void reset() {
 		have_time_ = false;
+		have_low_since_ = false;
 		last_gap_ = 0;
 		late_up_ = false;
 		fault_ = false;
@@ -135,6 +137,13 @@ public:
 		have_time_ = true;
 		if (!configured_) return handback(s, Reason::InvalidConfig);
 		const bool thermal_valid = s.valid && std::isfinite(s.temperature) && s.temperature > 0;
+		if (!thermal_valid || s.level != 1 || !s.acknowledged || nonmonotonic || late || s.temperature >= config_.urgent) {
+			have_low_since_ = false;
+		}
+		if (thermal_valid && s.level == 1 && s.acknowledged && !nonmonotonic && s.temperature < config_.urgent && !have_low_since_) {
+			low_since_ = s.time_ms;
+			have_low_since_ = true;
+		}
 		const auto thermal_reason = !thermal_valid ? Reason::InvalidInput :
 		    s.temperature >= config_.urgent ? Reason::UrgentTemperature : Reason::None;
 		if (emergency_level_ && !fault_lost_ && (fault_ || thermal_reason != Reason::None))
@@ -264,6 +273,8 @@ public:
 		    ? 30000ULL : (direction > 0 ? config_.rise_ms : config_.fall_ms);
 		if (s.time_ms-since_ < dwell)
 			return hold();
+		if (direction < 0 && s.level == 1 && steps.front().level == 0 && config_.min_stop_residency_ms &&
+		    (!have_low_since_ || s.time_ms-low_since_ < config_.min_stop_residency_ms)) return hold();
 		return request(s.level+direction, s.time_ms, direction > 0 ? Reason::RiseDwell : Reason::FallDwell);
 	}
 private:
@@ -337,6 +348,8 @@ private:
 	Config config_;
 	bool configured_;
 	int emergency_level_;
+	unsigned long long low_since_ = 0;
+	bool have_low_since_ = false;
 	bool fault_ = false, fault_lost_ = false;
 	bool have_time_ = false, firmware_ = false, recovering_ = false, late_up_ = false;
 	double rise_credit_=0, last_rate_=0;

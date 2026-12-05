@@ -6,7 +6,7 @@ using namespace smart_policy;
 static Config config() {
     // Synthetic policy inputs, deliberately not an L14 deployment profile.
     return Config{{{40, 2000}, {80, 5000}}, {{1, 2000}, {2, 3000}, {3, 4000}, {4, 5000}},
-                  100, 3000, 10000, 2000, 85, 70, 5000, 0};
+                  100, 3000, 10000, 2000, 85, 70, 5000, 0, 0};
 }
 static Sample sample(unsigned long long t, double temp, int level = 1,
                      bool ack = true, bool valid = true, bool smart = true) {
