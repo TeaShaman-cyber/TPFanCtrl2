@@ -6,7 +6,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "ci"))
-from audit_cppcheck import summarize
+from audit_cppcheck import PROJECTS, summarize
 from review_gate import review_state, TRUSTED_LOGIN, TRUSTED_USER
 from mutation_transport import mutate
 
@@ -22,6 +22,14 @@ def test_audit_requires_complete_file_inventory():
     assert summarize(xml, "2/2 files checked", 2) == {"warning": 1}
     with pytest.raises(ValueError):
         summarize(xml, "1/2 files checked", 2)
+
+
+def test_cppcheck_inventory_covers_e490_translation_unit():
+    fancontrol = [(platform, count) for project, platform, count in PROJECTS
+                  if project == "fancontrol/fancontrol.vcxproj"]
+    assert fancontrol == [("x64", 12), ("Win32", 12)]
+    project = Path(__file__).resolve().parents[1] / "fancontrol" / "fancontrol.vcxproj"
+    assert "e490_rpm_win.cpp" in project.read_text(encoding="utf-8-sig")
 
 
 def receipt(head, status="completed", unresolved=False, user_id=TRUSTED_USER):

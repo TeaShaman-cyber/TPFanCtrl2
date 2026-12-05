@@ -70,6 +70,9 @@ constexpr auto ACPI_EC_BURST_DISABLE = static_cast<UCHAR>(0x83);
 constexpr auto ACPI_EC_COMMAND_QUERY = static_cast<UCHAR>(0x84);
 
 constexpr int DEFAULT_SLEEP_TICKS = 10;
+// E490 can expose OBF for less than one legacy sleep interval. Poll the
+// initial handshake window tightly, then retain the existing backoff/timeout.
+constexpr unsigned EC_FAST_STATUS_POLLS = 32;
 constexpr int DEFAULT_TIMEOUT_MS = 1000;
 
 constexpr int TRACE_BUFFER_SIZE = 160;
@@ -170,13 +173,14 @@ WaitForAllClear(USHORT port, UCHAR flags, int timeout = DEFAULT_TIMEOUT_MS) {
 	if (timeout < 0) timeout = DEFAULT_TIMEOUT_MS;
 
 	const DWORD start = ::GetTickCount();
+	unsigned polls = 0;
 
 	for (;;) {
 		UCHAR data;
 		if (!PortAccess_TryReadByte(port, data)) return false;
 		if ((data & flags) == 0) return true;
 		if ((::GetTickCount() - start) >= static_cast<DWORD>(timeout)) return false;
-		::Sleep(DEFAULT_SLEEP_TICKS);
+		if (++polls >= EC_FAST_STATUS_POLLS) ::Sleep(DEFAULT_SLEEP_TICKS);
 	}
 }
 
@@ -186,13 +190,14 @@ WaitForAllClear(USHORT port, UCHAR flags, int timeout = DEFAULT_TIMEOUT_MS) {
 static bool
 WaitForAnySet(USHORT port, UCHAR flags, int timeout = DEFAULT_TIMEOUT_MS) {
 	const DWORD start = ::GetTickCount();
+	unsigned polls = 0;
 
 	for (;;) {
 		UCHAR data;
 		if (!PortAccess_TryReadByte(port, data)) return false;
 		if ((data & flags) != 0) return true;
 		if ((::GetTickCount() - start) >= static_cast<DWORD>(timeout)) return false;
-		::Sleep(DEFAULT_SLEEP_TICKS);
+		if (++polls >= EC_FAST_STATUS_POLLS) ::Sleep(DEFAULT_SLEEP_TICKS);
 	}
 }
 
@@ -298,6 +303,7 @@ ExecuteEcRead(const EcOpContext& ctx, char& outData, bool strictObf,
 		// transaction. Compatibility reads without OBF remain unverified.
 		const DWORD start = ::GetTickCount();
 		const DWORD budget = static_cast<DWORD>(telemetryWaitMs > 30 ? 30 : telemetryWaitMs);
+		unsigned polls = 0;
 		for (;;) {
 			UCHAR status;
 			if (!PortAccess_TryReadByte(ctx.ctrlPort, status)) { *ready = -1; break; }
@@ -305,8 +311,10 @@ ExecuteEcRead(const EcOpContext& ctx, char& outData, bool strictObf,
 			if (*ready) break;
 			const DWORD elapsed = ::GetTickCount()-start;
 			if (elapsed >= budget) break;
-			const DWORD remaining = budget-elapsed;
-			::Sleep(remaining < DEFAULT_SLEEP_TICKS ? remaining : DEFAULT_SLEEP_TICKS);
+			if (++polls >= EC_FAST_STATUS_POLLS) {
+				const DWORD remaining = budget-elapsed;
+				::Sleep(remaining < DEFAULT_SLEEP_TICKS ? remaining : DEFAULT_SLEEP_TICKS);
+			}
 		}
 	}
 

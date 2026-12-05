@@ -9,8 +9,8 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECTS = (
-    ("fancontrol/fancontrol.vcxproj", "x64", 11),
-    ("fancontrol/fancontrol.vcxproj", "Win32", 11),
+    ("fancontrol/fancontrol.vcxproj", "x64", 12),
+    ("fancontrol/fancontrol.vcxproj", "Win32", 12),
     ("TPFCIcon/TPFCIcon.vcxproj", "Win32", 7),
     ("TPFCIcon_noballons/TPFCIcon.vcxproj", "Win32", 7),
 )
