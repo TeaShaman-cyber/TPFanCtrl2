@@ -20,12 +20,15 @@ int g_backend=PORTACCESS_PAWNIO;
 constexpr UCHAR ACPI_EC_FLAG_OBF=1, ACPI_EC_FLAG_IBF=2;
 constexpr UCHAR ACPI_EC_COMMAND_READ=0x80, ACPI_EC_COMMAND_WRITE=0x81;
 constexpr int DEFAULT_TIMEOUT_MS=1000, DEFAULT_SLEEP_TICKS=10;
+constexpr unsigned EC_FAST_STATUS_POLLS=32;
 constexpr int RECOVERY_DRAIN_READS=8;
 static DWORD tick=0;
 DWORD GetTickCount(){return tick;}
 void Sleep(int n){tick+=n;}
 struct EcOpContext{USHORT ctrlPort,dataPort; UCHAR ecOffset; int ecData;};
 static int writes, reads, attempts, fail_at, ready_after;
+static bool race_fixture=false, slept_after_address=false;
+static int status_after_address=0;
 static UCHAR response, previous_response=0x42;
 static bool is_read;
 HANDLE PawnIoHandleFor(USHORT){return 1;}
@@ -35,14 +38,24 @@ bool PawnIoExecute(HANDLE,const char* name,const ULONG64* in,DWORD,ULONG64* out,
  ++attempts;
  if(attempts==fail_at)return false;
  if(std::strcmp(name,"ioctl_pio_write")==0){++writes;return true;}
- if(in[0]==0x1604){*out=(is_read && writes>=2 && ready_after>=0 && tick>=DWORD(ready_after))?1:0;}
- else{++reads;*out=(ready_after>=0 && tick>=DWORD(ready_after))?response:previous_response;}
+ if(in[0]==0x1604){
+  if(race_fixture && is_read && writes>=2){
+   ++status_after_address;
+   if(slept_after_address)*out=0;
+   else if(status_after_address==1)*out=2;
+   else if(status_after_address==2)*out=0;
+   else *out=1;
+  }else *out=(is_read && writes>=2 && ready_after>=0 && tick>=DWORD(ready_after))?1:0;
+ }
+ else{++reads;*out=(race_fixture&&!slept_after_address)?response:
+                  ((ready_after>=0 && tick>=DWORD(ready_after))?response:previous_response);}
  return true;
 }
 void TraceEcTimeout(const EcOpContext&,int,bool){}
 void TraceEcFailure(const EcOpContext&,int){}
 void reset(bool read,int ready,int fail=0,UCHAR value=0x55){
  writes=reads=attempts=0;tick=0;fail_at=fail;ready_after=ready;response=value;is_read=read;
+ race_fixture=false;slept_after_address=false;status_after_address=0;
 }
 """
 MAIN = r"""
@@ -67,6 +80,10 @@ int main(){
  reset(true,30,0,48);previous_response=9;
  check(ExecuteEcRead(ctx,data,false,30,&ready) && (UCHAR)data==48 && ready==1 && reads==1,
        "bounded telemetry wait prevents prior tach byte becoming temperature");
+ reset(true,-1,0,0x5a);previous_response=0x42;race_fixture=true;
+ check(ExecuteEcRead(ctx,data,false,5,&ready) && (UCHAR)data==0x5a && ready==1 &&
+       !slept_after_address && tick==0 && reads==1,
+       "fast handshake catches short OBF before host-side consumer");
  reset(true,-1,0,48);previous_response=9;
  check(ExecuteEcRead(ctx,data,false,30,&ready) && (UCHAR)data==9 && ready==0 && tick==30 && reads==1 && writes==2,
        "absent OBF stays explicitly unverified in compatibility mode");
