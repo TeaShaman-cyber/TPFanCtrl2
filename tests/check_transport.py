@@ -27,10 +27,10 @@ DWORD GetTickCount(){return tick;}
 void Sleep(int n){tick+=n;}
 struct EcOpContext{USHORT ctrlPort,dataPort; UCHAR ecOffset; int ecData;};
 static int writes, reads, attempts, fail_at, ready_after;
-static bool race_fixture=false, slept_after_address=false;
+static bool race_fixture=false;
 static int status_after_address=0;
 static UCHAR response, previous_response=0x42;
-static bool is_read;
+static bool is_read, stale_pending, stuck_ibf;
 HANDLE PawnIoHandleFor(USHORT){return 1;}
 UCHAR g_tvicReadPort(USHORT){return 0;}
 void g_tvicWritePort(USHORT,UCHAR){}
@@ -41,21 +41,22 @@ bool PawnIoExecute(HANDLE,const char* name,const ULONG64* in,DWORD,ULONG64* out,
  if(in[0]==0x1604){
   if(race_fixture && is_read && writes>=2){
    ++status_after_address;
-   if(slept_after_address)*out=0;
-   else if(status_after_address==1)*out=2;
+   if(status_after_address==1)*out=2;
    else if(status_after_address==2)*out=0;
    else *out=1;
-  }else *out=(is_read && writes>=2 && ready_after>=0 && tick>=DWORD(ready_after))?1:0;
+  }else *out=stale_pending?1:((stuck_ibf && writes==1)?2:((is_read && writes>=2 && ready_after>=0 && tick>=DWORD(ready_after))?1:0));
  }
- else{++reads;*out=(race_fixture&&!slept_after_address)?response:
-                  ((ready_after>=0 && tick>=DWORD(ready_after))?response:previous_response);}
+ else{
+  ++reads;stale_pending=false;
+  *out=race_fixture?response:((ready_after>=0 && tick>=DWORD(ready_after))?response:previous_response);
+ }
  return true;
 }
 void TraceEcTimeout(const EcOpContext&,int,bool){}
 void TraceEcFailure(const EcOpContext&,int){}
 void reset(bool read,int ready,int fail=0,UCHAR value=0x55){
  writes=reads=attempts=0;tick=0;fail_at=fail;ready_after=ready;response=value;is_read=read;
- race_fixture=false;slept_after_address=false;status_after_address=0;
+ race_fixture=false;status_after_address=0;stale_pending=stuck_ibf=false;
 }
 """
 MAIN = r"""
@@ -72,6 +73,13 @@ int main(){
  reset(true,0,0,0xff); check(READ_EC(ctx,data,true) && (UCHAR)data==0xff,"valid FF is data");
  reset(true,0); check(READ_EC(ctx,data,true),"normal read succeeds");
  int read_ops=attempts;
+ reset(true,0,2);stale_pending=true;data=0x33;
+ check(!READ_EC(ctx,data,true) && attempts==2 && writes==0 && data==0x33,"failed stale OBF drain aborts before command");
+ reset(true,0);stale_pending=true;
+ check(READ_EC(ctx,data,true) && reads==2 && writes==2,"confirmed stale byte drained before new command");
+ reset(true,0);stuck_ibf=true;data=0x33;
+ check(!READ_EC(ctx,data,true) && writes==1 && reads==0 && data==0x33,"stuck IBF after command blocks address write");
+
  // Opt-in telemetry readiness observation, no extra command/address/data IO.
  int ready=-2;
  reset(true,30,0,9);previous_response=0xd4;
@@ -82,7 +90,7 @@ int main(){
        "bounded telemetry wait prevents prior tach byte becoming temperature");
  reset(true,-1,0,0x5a);previous_response=0x42;race_fixture=true;
  check(ExecuteEcRead(ctx,data,false,5,&ready) && (UCHAR)data==0x5a && ready==1 &&
-       !slept_after_address && tick==0 && reads==1,
+       tick==0 && reads==1,
        "fast handshake catches short OBF before host-side consumer");
  reset(true,-1,0,48);previous_response=9;
  check(ExecuteEcRead(ctx,data,false,30,&ready) && (UCHAR)data==9 && ready==0 && tick==30 && reads==1 && writes==2,
@@ -139,16 +147,7 @@ def extract(source, name):
     return source[match.start():end]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("checkout", type=Path, nargs="?", default=Path(__file__).resolve().parents[1])
-    args = parser.parse_args()
-    checkout = args.checkout.resolve()
-    head = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
-    subprocess.run(["git", "-C", str(checkout), "merge-base", "--is-ancestor", UPSTREAM, head], check=True)
-    print(f"Testing checkout {head}", flush=True)
-    io = (checkout / "fancontrol/portio.cpp").read_text(encoding="utf-8-sig")
-    access = (checkout / "fancontrol/portaccess.cpp").read_text(encoding="utf-8-sig")
+def build_program(io, access):
     strict = re.search(r"constexpr bool STRICT_EC_READ_OBF_HANDLING = (true|false);", io)
     opt_in = "bool strictObf" in io
     if not opt_in and strict is None:
@@ -167,7 +166,19 @@ LONG InterlockedCompareExchange(volatile LONG* p,LONG x,LONG e){LONG v=*p;if(v==
                                                   "SendEcCommandAndAddress", "ExecuteEcRead", "ExecuteEcWrite")]
     # Source functions call the injected logging stub, not real Windows IO.
     adapter = "#define READ_EC(ctx,data,strict) ExecuteEcRead(ctx,data,strict)" if opt_in else "#define READ_EC(ctx,data,strict) ExecuteEcRead(ctx,data)"
-    code = "\n".join([PREAMBLE, "" if opt_in else strict.group(0), *functions, adapter, MAIN])
+    return "\n".join([PREAMBLE, "" if opt_in else strict.group(0), *functions, adapter, MAIN])
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("checkout", type=Path, nargs="?", default=Path(__file__).resolve().parents[1])
+    args = parser.parse_args()
+    checkout = args.checkout.resolve()
+    head = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
+    subprocess.run(["git", "-C", str(checkout), "merge-base", "--is-ancestor", UPSTREAM, head], check=True)
+    print(f"Testing checkout {head}", flush=True)
+    io = (checkout / "fancontrol/portio.cpp").read_text(encoding="utf-8-sig")
+    access = (checkout / "fancontrol/portaccess.cpp").read_text(encoding="utf-8-sig")
+    code = build_program(io, access)
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / "transport.cpp"
         binary = Path(tmp) / "transport"

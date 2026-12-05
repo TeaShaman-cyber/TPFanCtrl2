@@ -23,6 +23,7 @@ preamble=r"""
 #include <cstring>
 #include <cstdarg>
 #include <vector>
+#include <algorithm>
 using std::size_t;
 int sprintf_s(char* buf,size_t len,const char* fmt,...){
  va_list a;va_start(a,fmt);int n=vsnprintf(buf,len,fmt,a);va_end(a);return n;
@@ -34,7 +35,7 @@ void PostMessage(int,int,int,int){}
 constexpr int WM__GETDATA=1;
 constexpr char TP_ECOFFSET_FAN_SWITCH=0x31,TP_ECOFFSET_FAN=0x2f,TP_ECVALUE_SELFAN1=0,TP_ECVALUE_SELFAN2=1;
 constexpr int TRUE=1,FALSE=0;
-constexpr char TP_ECOFFSET_FANSPEED=0x84,TP_ECOFFSET_TEMP0=0x78,TP_ECOFFSET_TEMP1=0xc0;
+constexpr char TP_ECOFFSET_FANSPEED=0x84,TP_ECOFFSET_TEMP0=0x78,TP_ECOFFSET_TEMP1=0xc0,TP_ECOFFSET_FUNCREV=0xef;
 bool g_clientMode=false;
 bool PortAccess_AllowsPort(int){return false;}
 char PortAccess_ReadByte(int){return 0;}
@@ -55,6 +56,7 @@ public:
   const char* SensorName[12]{};
  } State;
  bool UseTWR=false,ShowBiasedTemps=false,NoExtSensor=true;
+ int EcRevision=-1,revision=3,revisionReads=0;bool revisionFail=false;
  const char* gSensorNames[12]{};
  struct {int offs=0;} SensorOffset[12];
  std::vector<int> offsets;
@@ -73,8 +75,9 @@ public:
   if(scenario==1 || scenario==5)return false;
   level[selector]=value;return true;
  }
- bool ReadByteFromEC(int off,char* value){
+ bool ReadByteFromEC(int off,char* value,bool forceStrict=false){
   ++reads; offsets.push_back(off);
+  if(static_cast<unsigned char>(off)==0xef){++revisionReads;if(!forceStrict||revisionFail)return false;*value=revision;return true;}
   if(scenario==2 || (scenario==7 && off==0x85))return false;
   if(off==TP_ECOFFSET_FAN_SWITCH){*value=selectorByte;return true;}
   if(off==0x84){*value=selector?0xa0:0x50;return true;}
@@ -83,6 +86,7 @@ public:
   *value=((scenario==3 && selector==0) || (scenario==6 && reads==1))?4:level[selector];
   return true;
  }
+ bool ExtendedSensorsEnabled() const {return !NoExtSensor && EcRevision<3;}
  bool SelectFan(char);
  bool E490RpmOwnsEc(){return false;}
  void RequestE490Stop(){}
@@ -95,13 +99,20 @@ main=r"""
 int main(){
  int failures=0;
  auto check=[&](bool b,const char* name){printf("%s %s\n",b?"PASS":"FAIL",name);failures+=!b;};
+ {FANCONTROL f;FANCONTROL::FCSTATE a,b;f.NoExtSensor=false;f.revision=3;
+  check(f.ReadEcRaw(&a)&&f.ReadEcRaw(&b)&&f.revisionReads==1&&a.Sensors[10]==0&&b.Sensors[10]==0,"rev3 skips non-temperature extended slots");}
+ {FANCONTROL f;FANCONTROL::FCSTATE a;f.NoExtSensor=false;f.revision=2;
+  check(f.ReadEcRaw(&a)&&f.revisionReads==1&&a.Sensors[10]==55,"rev2 retains extended temperatures");}
+ {FANCONTROL f;FANCONTROL::FCSTATE a,b;f.NoExtSensor=false;f.revisionFail=true;
+  check(f.ReadEcRaw(&a)&&f.ReadEcRaw(&b)&&f.revisionReads==1&&f.EcRevision==-2&&a.Sensors[10]==55,"unqualified revision stays unknown and preserves legacy policy");}
+ {FANCONTROL f;FANCONTROL::FCSTATE a;check(f.ReadEcRaw(&a)&&f.revisionReads==0,"disabled external sensors do not probe revision");}
  {FANCONTROL f;check(f.SetFan("Manual",5,false)&&!f.locked,"ordinary manual command");}
- {FANCONTROL f;f.scenario=1;check(!f.SetFan("Manual",5,false),"failed write not confirmed by old matching byte");}
+ {FANCONTROL f;f.scenario=1;check(!f.SetFan("Manual",5,false)&&f.levelWrites==1&&f.FanCommandPending&&!f.locked,"failed write not confirmed or blindly retried");}
  {FANCONTROL f;f.scenario=2;check(!f.SetFan("Manual",5,false),"failed read not confirmed by stale state");}
- {FANCONTROL f;f.SingleFan=false;f.scenario=3;check(!f.SetFan("Manual",5,false),"both fans must match");}
+ {FANCONTROL f;f.SingleFan=false;f.scenario=3;check(!f.SetFan("Manual",5,false)&&f.levelWrites==10&&f.FanCommandPending&&!f.locked,"completed mismatching dual round retries at most five times");}
  {FANCONTROL f;check(f.SetFan("Manual",5,false)&&f.selectorWrites==0,"single fan does not write selector");}
  {FANCONTROL f;f.SingleFan=false;f.scenario=5;check(!f.SetFan("Manual",5,false),"failed selector not confirmed");}
- {FANCONTROL f;f.State.FanCtrl=0x80;f.scenario=2;check(!f.SetFan("BIOS",0x80,true)&&!f.FinalSeen,"failed handback does not mark final");}
+ {FANCONTROL f;f.State.FanCtrl=0x80;f.scenario=2;check(!f.SetFan("BIOS",0x80,true)&&!f.FinalSeen&&f.FanCommandPending&&f.levelWrites==1&&!f.locked,"failed handback stays pending without blind retry");}
  {FANCONTROL f;f.scenario=6;check(f.SetFan("Manual",5,false)&&f.reads==2,"retry after confirmed mismatch");}
  {FANCONTROL f;f.State.FanCtrl=5;f.level[0]=4;check(f.SetFan("BIOS",0x80,true)&&f.FinalSeen&&(unsigned char)f.State.FanCtrl==0x80,"successful fresh handback");}
  {FANCONTROL f;f.ActiveMode=false;check(!f.SetFan("Manual",5,false)&&f.levelWrites==0&&f.selectorWrites==0,"passive command is ignored");}

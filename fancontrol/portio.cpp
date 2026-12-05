@@ -354,14 +354,35 @@ ExecuteEcWrite(const EcOpContext& ctx) {
 //-------------------------------------------------------------------------
 // read a byte from the embedded controller (EC) via port io 
 //-------------------------------------------------------------------------
+int* FANCONTROL::EcReadReadySlot(unsigned char offset, bool& secondary) {
+    secondary=false;
+    if (EcAuditWaitMs<0) return nullptr;
+    if (offset==0x84) return &EcReadReady[0];
+    if (offset==0x85) return &EcReadReady[1];
+    if (offset==0x78) return &EcReadReady[2];
+    if (offset>=0x79 && offset<=0x7f) {
+        secondary=true;
+        return &EcExtraReady[offset-0x78];
+    }
+    if (offset>=0xc0 && offset<=0xc3) {
+        secondary=true;
+        return &EcExtraReady[8+offset-0xc0];
+    }
+    return nullptr;
+}
+
 bool
-FANCONTROL::ReadByteFromEC(int offset, char* pdata) {
+FANCONTROL::ReadByteFromEC(int offset, char* pdata, bool forceStrict) {
 	char traceText[TRACE_BUFFER_SIZE] = "";
 
 	const UCHAR ecOffset = static_cast<UCHAR>(offset);
 
 	EcPortLayout attempts[EC_PORT_LAYOUT_COUNT + 1];
 	const size_t attemptCount = BuildEcPortAttempts(this, attempts, ARRAYMAX(attempts), traceText, sizeof(traceText));
+
+    // Telemetry only; command readback and strict mode retain their semantics.
+    bool secondary=false;
+    int* ready=EcReadReadySlot(ecOffset,secondary);
 
 	for (size_t i = 0; i < attemptCount; i++) {
 		const auto& layout = attempts[i];
@@ -371,21 +392,7 @@ FANCONTROL::ReadByteFromEC(int offset, char* pdata) {
 			ecOffset, -1, "readec", traceText, sizeof(traceText), this
 		};
 
-		// Only telemetry registers in the owned status poll; never alter
-		// command verification, layout selection or strict-mode semantics.
-		int* ready = nullptr;
-		bool secondary = false;
-		if (this->EcAuditWaitMs >= 0) {
-			if (ecOffset == 0x84) ready = &this->EcReadReady[0];
-			else if (ecOffset == 0x85) ready = &this->EcReadReady[1];
-			else if (ecOffset == 0x78) ready = &this->EcReadReady[2];
-            else if (ecOffset >= 0x79 && ecOffset <= 0x7f) {
-                ready = &this->EcExtraReady[ecOffset-0x78]; secondary = true;
-            } else if (ecOffset >= 0xc0 && ecOffset <= 0xc3) {
-                ready = &this->EcExtraReady[8+ecOffset-0xc0]; secondary = true;
-            }
-		}
-		if (ExecuteEcRead(ctx, *pdata, this->StrictEcReadObf,
+		if (ExecuteEcRead(ctx, *pdata, this->StrictEcReadObf || forceStrict,
 		    ready ? (secondary ? 0 : this->EcAuditWaitMs) : -1, ready)) {
 			if (i > 0) {
 				sprintf_s(traceText, sizeof(traceText),

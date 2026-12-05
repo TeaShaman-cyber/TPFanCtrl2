@@ -36,8 +36,8 @@
 #include "cpu_msr_win.h"
 #include "nvme_monitor.h"
 
-constexpr const char* FANCONTROLVERSIONS = "2.7.0 Single Fan";
-constexpr const char* FANCONTROLVERSIOND = "2.7.0 Dual Fan";
+constexpr const char* FANCONTROLVERSIONS = "2.8.1 Single Fan";
+constexpr const char* FANCONTROLVERSIOND = "2.8.1 Dual Fan";
 
 //Pipe name format - \\.\pipe\pipename
 #define g_szPipeName "\\\\.\\Pipe\\TPFanControl01"  //Name given to the pipe
@@ -113,6 +113,8 @@ protected:
 	int IconCycle;
 	int ReIcCycle;
 	int NoExtSensor;
+    int EcRevision=-1; // -1 unprobed, -2 unqualified
+    bool ExtendedSensorsEnabled() const {return !NoExtSensor && EcRevision<3;}
 	int FanSpeedLowByte;
 	int ActiveMode;
 	int SingleFan;
@@ -126,6 +128,7 @@ protected:
 	ec_temp::HeatConfirmation EcHeat;
 	bool QualifiedThermalActive=false, ThermalAllowDecrease=true, ThermalFault=false;
 	int ControlEcMax=0;
+	unsigned ThermalSlotMask() const;
 	void QualifyThermalInput(bool joined);
 	unsigned long long LastEcAuditLog = 0;
 	ec_temp::Frame EcTempFrame{}; // worker publishes, joined dialog consumes
@@ -402,7 +405,8 @@ protected:
 
 	// portio.cpp
 
-	bool ReadByteFromEC(int offset, char* pdata);
+	int* EcReadReadySlot(unsigned char offset, bool& secondary);
+	bool ReadByteFromEC(int offset, char* pdata, bool forceStrict=false);
 
 	bool WriteByteToEC(int offset, char data);
 
