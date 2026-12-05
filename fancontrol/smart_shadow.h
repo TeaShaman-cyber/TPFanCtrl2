@@ -19,6 +19,12 @@ inline bool parse_shadow_config(const std::string& line, Config& result) {
 		long long hot;
 		if (!(input >> hot) || hot <= 0 || hot > rise) return false;
 		c.hot_rise_ms=static_cast<unsigned long long>(hot);
+		input >> std::ws;
+		if (input.peek() != ';') {
+			long long residency;
+			if (!(input >> residency) || residency < 0) return false;
+			c.min_stop_residency_ms=static_cast<unsigned long long>(residency);
+		}
 	}
 	if (!(input >> separator) || separator != ';') return false;
 	c.rise_ms = static_cast<unsigned long long>(rise);

@@ -252,3 +252,13 @@ Falling dwell, stopped-fan restart, and urgent/invalid-input fail-safe
 are unchanged. This is not a prediction model and does not use power as
 a control input. For example, 6000 ms ordinary and 1000 ms hot rise
 are experimental timing values, not validated hardware defaults.
+
+Optional ninth number (milliseconds, after the hot-rise dwell): minimum
+observed continuous confirmed level-1 residency before a normal 1-to-0
+request. Omission or zero preserves existing behavior. This is separate
+from fall dwell; both conditions must be satisfied. Invalid temperature,
+missing acknowledgement, mode reset, a changed level or discontinuity
+clears residency; a valid late poll reanchors it. Urgent protection,
+recovery, ordinary rises and nonzero downward steps remain unchanged.
+This tracks confirmed commands, not physical rotor motion. 60000 ms is
+an experimental candidate; not an approved deployed value.

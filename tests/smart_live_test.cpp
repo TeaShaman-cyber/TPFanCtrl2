@@ -1,7 +1,62 @@
 #include "smart_live.h"
 #include <cassert>
 using namespace smart_policy;
+static constexpr const char* residency_config="100 6000 30000 3500 85 78 5000 2000 60000 ; 60 0 76 0 78 2550 82 3050 84 3300 ; 0 0 1 2550 2 3050 3 3300";
+static Action residency_step(Live& p, unsigned long long t, int temp=70, int l=1, bool ack=true, bool valid=true, bool epoch=true) {
+    cpu_msr::Frame f{};f.valid=valid;f.package=temp;f.hottest=temp;f.time_ms=t;
+    return p.evaluate(t,f,0,l,epoch,ack,true);
+}
+static Live residency_policy(){
+    Live p;
+    assert(p.configure(residency_config));return p;
+}
+static void test_stop_residency(){
+    Config parsed{};
+    const std::string enabled=residency_config;
+    const auto offset=enabled.find("60000 ;");
+    assert(offset!=std::string::npos);
+    auto legacy=enabled; legacy.erase(offset,6);
+    auto disabled=enabled; disabled.replace(offset,5,"0");
+    auto negative=enabled; negative.replace(offset,5,"-1");
+    auto trailing=enabled; trailing.replace(offset,5,"60000 1");
+    assert(parse_shadow_config(enabled,parsed) && parsed.min_stop_residency_ms==60000);
+    assert(parse_shadow_config(legacy,parsed) && parsed.min_stop_residency_ms==0);
+    assert(parse_shadow_config(disabled,parsed) && parsed.min_stop_residency_ms==0);
+    assert(!parse_shadow_config(negative,parsed));
+    assert(!parse_shadow_config(trailing,parsed));
+    for (const auto& config : {legacy,disabled}) {
+        Live unchanged; assert(unchanged.configure(config));
+        for (unsigned t=1000;t<31000;t+=1000) assert(residency_step(unchanged,t).kind==Kind::Hold);
+        const auto stop=residency_step(unchanged,31000);
+        assert(stop.kind==Kind::Level && stop.level==0);
+    }
+    auto p=residency_policy();
+    for(unsigned t=1000;t<61000;t+=1000)assert(residency_step(p,t).kind==Kind::Hold);
+    auto a=residency_step(p,61000);assert(a.kind==Kind::Level&&a.level==0&&a.reason==Reason::FallDwell);
+    auto raw=residency_policy();residency_step(raw,1000);a=residency_step(raw,2000,86);
+    assert(a.kind==Kind::Level&&a.level==7&&a.reason==Reason::UrgentTemperature);
+    auto bad=residency_policy();residency_step(bad,1000);a=residency_step(bad,2000,70,1,true,false);
+    assert(a.kind==Kind::Level&&a.level==7&&a.reason==Reason::InvalidInput);
+    auto gap=residency_policy();
+    for(unsigned t=1000;t<=31000;t+=1000)assert(residency_step(gap,t).kind==Kind::Hold);
+    for(unsigned t=40000;t<100000;t+=1000)assert(residency_step(gap,t).kind==Kind::Hold);
+    a=residency_step(gap,100000);assert(a.kind==Kind::Level&&a.level==0);
+    auto reset=residency_policy();
+    for(unsigned t=1000;t<=31000;t+=1000)assert(residency_step(reset,t).kind==Kind::Hold);
+    reset.reset();
+    for(unsigned t=32000;t<92000;t+=1000)assert(residency_step(reset,t).kind==Kind::Hold);
+    a=residency_step(reset,92000);assert(a.kind==Kind::Level&&a.level==0);
+    auto down=residency_policy();
+    for(unsigned t=1000;t<31000;t+=1000)assert(residency_step(down,t,65,2).kind==Kind::Hold);
+    a=residency_step(down,31000,65,2);assert(a.kind==Kind::Level&&a.level==1);
+    auto off=residency_policy();residency_step(off,1000,70,0);a=residency_step(off,5000,70,0);assert(a.kind==Kind::Level&&a.level==1&&a.reason==Reason::Restart);
+    auto mismatch=residency_policy();residency_step(mismatch,1000);a=residency_step(mismatch,2000,70,1,false);assert(a.kind==Kind::Firmware);
+    auto rollback=residency_policy();residency_step(rollback,2000);a=residency_step(rollback,1000);assert(a.kind==Kind::Firmware&&a.reason==Reason::PollDiscontinuity);
+
+}
+
 int main(){
+    test_stop_residency();
     Live live;
     const char* cfg="50 3000 10000 2000 85 70 5000 ; 40 2500 80 4000 ; 1 2500 2 3000 3 3500 4 4000";
     assert(live.configure(cfg));
