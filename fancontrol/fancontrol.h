@@ -1,4 +1,4 @@
-// --------------------------------------------------------------
+﻿// --------------------------------------------------------------
 //
 //  Thinkpad Fan Control
 //
@@ -296,6 +296,7 @@ protected:
     HANDLE E490RpmProcess=nullptr;
     int E490RpmTarget=0;
     bool E490RpmOwnsEc() const {return E490RpmDelegated.load();}
+    bool ClientModeActive() const;
     void InitE490Rpm();
     bool StartE490Rpm(int rpm);
     void RequestE490Stop();

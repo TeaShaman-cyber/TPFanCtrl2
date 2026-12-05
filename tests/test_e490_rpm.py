@@ -42,3 +42,12 @@ def test_owner_blocks_normal_poll():
     stuff=(ROOT/"fancontrol/fanstuff.cpp").read_text(encoding="utf-8-sig")
     fn=stuff[stuff.index("bool FANCONTROL::SetFan("):]
     assert fn.index("E490RpmOwnsEc()")<fn.index("WriteByteToEC")
+
+def test_adapter_uses_core_client_mode_boundary():
+    adapter=(ROOT/"fancontrol/e490_rpm_win.cpp").read_text(encoding="utf-8-sig")
+    header=(ROOT/"fancontrol/fancontrol.h").read_text(encoding="utf-8-sig")
+    core=(ROOT/"fancontrol/fancontrol.cpp").read_text(encoding="utf-8-sig")
+    assert "extern bool g_clientMode" not in adapter
+    assert "bool ClientModeActive() const;" in header
+    assert "bool FANCONTROL::ClientModeActive() const" in core
+    assert "return g_clientMode;" in core[core.index("bool FANCONTROL::ClientModeActive() const"):]

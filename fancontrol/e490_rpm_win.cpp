@@ -2,7 +2,6 @@
 #include "fancontrol.h"
 #include "e490_rpm.h"
 #include <ctime>
-extern bool g_clientMode;
 namespace {
 constexpr const char* python="C:\\Theseus\\E490\\venv\\Scripts\\python.exe";
 constexpr const char* pilot="C:\\Theseus\\E490\\TPFan\\rpm_pilot.py";
@@ -31,12 +30,12 @@ bool platform() {
 }
 }
 void FANCONTROL::InitE490Rpm() {
-    E490RpmEnabled=E490RpmEnabled && !g_clientMode && SingleFan && !UseTWR && !SlimDialog && platform();
+    E490RpmEnabled=E490RpmEnabled && !ClientModeActive() && SingleFan && !UseTWR && !SlimDialog && platform();
     if(E490RpmEnabled && marker_pending())E490RpmDelegated.store(true);
     E490RpmEnabled=E490RpmEnabled && exists(python) && exists(pilot);
 }
 bool FANCONTROL::StartE490Rpm(int rpm) {
-    if(!E490RpmEnabled || g_clientMode || !ActiveMode || Runs_as_service || hThread ||
+    if(!E490RpmEnabled || ClientModeActive() || !ActiveMode || Runs_as_service || hThread ||
        isPowerSuspendState || restorePending || m_needClose || E490RpmOwnsEc())return false;
     if(marker_pending()){
         E490RpmDelegated.store(true);

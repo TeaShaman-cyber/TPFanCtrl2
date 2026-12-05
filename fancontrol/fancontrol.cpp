@@ -37,6 +37,10 @@ DEFINE_GUID(GUID_LIDSWITCH_STATE_CHANGE,
 	0xba3e0f4d, 0xb817, 0x4094,
 	0xa2, 0xd1, 0xd5, 0x63, 0x79, 0xe6, 0xa0, 0xf3);
 
+bool FANCONTROL::ClientModeActive() const {
+	return g_clientMode;
+}
+
 //-------------------------------------------------------------------------
 //  constructor
 //-------------------------------------------------------------------------
